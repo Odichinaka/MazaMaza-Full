@@ -75,3 +75,24 @@ npm run dev           # demo mode, no Firebase
 ```
 
 The emulators keep their data in `.firebase-data/`. With the emulators, each browser tab keeps its own sign-in, so one window can be a customer in one tab and a driver in another.
+
+## Push notifications
+
+Web Push with the app's own VAPID keys (no Firebase Cloud Messaging). `public/sw.js` shows the alert, unless the app
+is already on screen. Devices register at sign-in or from the Notifications page (`POST /api/push/subscribe`) and
+are removed at sign-out.
+
+| Collection | Holds | Who writes |
+|---|---|---|
+| `pushSubs/{hash of endpoint}` | `{ uid, admin, endpoint, keys }` per device | Server only |
+| `pushLog/{key}` | One per alert sent, so nothing goes out twice | Server only |
+
+What triggers a push: a bid (to the customer), the customer accepting (to the driver), trip stage changes, payment
+and rating, chat messages, application decisions, wallet credits, scheduled-trip reminders
+(`POST /api/push/reminders` every minute) and SOS (texts `SAFETY_PHONES` and alerts every admin). The browser only
+names the record (`POST /api/push/event`); the server reads it, checks the caller is part of it and writes the words.
+
+## Routing
+
+`GET /api/route?from=lng,lat&to=lng,lat` forwards to the self-hosted OSRM server in `ROUTING_URL` (`deploy/osrm`). In
+development without it, the public OSRM demo server is used.

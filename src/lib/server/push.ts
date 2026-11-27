@@ -2,7 +2,7 @@
 // `pushSubs` collection (no security rule allows browsers to read it). Dead subscriptions are removed.
 
 import { createHash } from "node:crypto";
-import webpush from "web-push";
+import { sendNotification, setVapidDetails } from "web-push";
 import { adminDb } from "./firebase-admin";
 
 export interface PushMessage {
@@ -33,7 +33,7 @@ function configured() {
     return (ready = false);
   }
   const subject = process.env.VAPID_SUBJECT?.trim() || (process.env.APP_URL?.startsWith("https://") ? process.env.APP_URL : "mailto:push@maza-maza.invalid");
-  webpush.setVapidDetails(subject!, pub, priv);
+  setVapidDetails(subject!, pub, priv);
   return (ready = true);
 }
 
@@ -61,7 +61,7 @@ async function sendTo(docs: FirebaseFirestore.QueryDocumentSnapshot[], msg: Push
     docs.map(async (d) => {
       const s = d.data() as SubDoc;
       try {
-        await webpush.sendNotification({ endpoint: s.endpoint, keys: s.keys }, payload, { TTL: msg.urgent ? 3600 : 6 * 3600, urgency: msg.urgent ? "high" : "normal" });
+        await sendNotification({ endpoint: s.endpoint, keys: s.keys }, payload, { TTL: msg.urgent ? 3600 : 6 * 3600, urgency: msg.urgent ? "high" : "normal" });
         sent++;
       } catch (err) {
         const code = (err as { statusCode?: number }).statusCode;
