@@ -1,0 +1,17 @@
+{
+  "rules": {
+    "driverLocations": {
+      ".read": "auth != null",
+      "$uid": {
+        ".write": "auth != null && auth.uid === $uid",
+        ".validate": "newData.hasChildren(['lat', 'lng', 'g', 'at']) || !newData.exists()",
+        "lat": { ".validate": "newData.isNumber() && newData.val() >= -90 && newData.val() <= 90" },
+        "lng": { ".validate": "newData.isNumber() && newData.val() >= -180 && newData.val() <= 180" },
+        "g": { ".validate": "newData.isString() && newData.val().length <= 12" },
+        "at": { ".validate": "newData.isNumber() && newData.val() <= now + 60000" },
+        "accuracy": { ".validate": "newData.isNumber()" },
+        "$other": { ".validate": false }
+      }
+    }
+  }
+}

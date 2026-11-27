@@ -1,0 +1,77 @@
+# Maza-Maza data model (Firebase)
+
+The app runs in one of two modes, picked at build time:
+
+- **Demo mode** (no `NEXT_PUBLIC_FIREBASE_*` settings): everything stays in the browser and stand-in drivers and customers (`src/lib/sim.ts`) answer.
+- **Cloud mode**: Firebase Auth for accounts, Firestore for shared data, the Realtime Database for drivers' live GPS, and Next.js API routes for anything that moves money or decides between two people.
+
+The screens use the same zustand store (`src/lib/store.ts`) in both modes. In cloud mode `src/lib/firebase/sync.ts` fills the store from live Firestore queries and writes the store's changes back. The screens talk in "me" and "bot" (the signed-in person versus anyone else); Firestore stores real user ids, converted in `src/lib/firebase/model.ts`.
+
+## Sign-in
+
+1. `POST /api/auth/send-code` texts a 6-digit code through BulkSMSNigeria (`src/lib/server/sms.ts`, OTP route). Only an HMAC of the code is stored, in `otp/{2348030000000}`.
+2. `POST /api/auth/verify-code` checks it, finds or creates the Firebase user for that phone and returns a custom token.
+3. The browser signs in with `signInWithCustomToken`. Firebase Auth holds the session from then on, and the ID token guards Firestore and the API.
+
+Limits: one code every 30 s and 5 an hour per number, 20 an hour per network, 5 tries per code, codes last 10 minutes. With no `BULKSMSNIGERIA_API_TOKEN` (development) the code is shown on screen instead of texted.
+
+Optional password: from Account → Password, the account's email and a password are linked to the same Firebase user (`linkWithCredential` with `EmailAuthProvider`). /login/password then uses `signInWithEmailAndPassword`. Changing or removing the password re-checks the current one first. Firebase holds the password; the store only keeps a marker that one is set. Enable the Email/Password provider in the Firebase console.
+
+Admins have the custom claim `admin: true`: `npm run make-admin -- +2348030000000` (add `--live` for the real project).
+
+## Hosting (Coolify)
+
+The app runs as one long-lived Node server in Docker behind Traefik, and can run as several containers: no state is kept in memory (code limits, payments and matches all live in Firestore). All configuration is environment variables (see `.env.example`). `FIREBASE_SERVICE_ACCOUNT` takes the key JSON or its base64.
+
+- Paystack webhook: `https://<domain>/api/paystack/webhook`.
+- Coolify scheduled task, every 10 minutes: `curl -fsS -X POST -H "Authorization: Bearer $CRON_SECRET" http://localhost:3000/api/paystack/reconcile`.
+
+## Firestore collections
+
+| Collection | Holds (type in `src/lib/types.ts`) | Who writes |
+|---|---|---|
+| `users/{uid}` | Private account: name, phone, email, saved places, emergency contacts, last offers, `suspended` | The person; admins set `suspended` |
+| `drivers/{uid}` | `DriverPublic` + `status`, `online`, `balance` | The driver (profile, online, none→pending); admins (status); server (balance) |
+| `drivers/{uid}/wallet/{id}` | `WalletEntry` | Server only |
+| `drivers/{uid}/tickets/{date-vehicle}` | `DayTicket`, one per day per vehicle type | Server only |
+| `applications/{uid}` | `DriverApplication` | The applicant while pending; admins |
+| `requests/{id}` | `RideRequest` + `customerUid`, copies of both places, pickup `geohash` | The customer (create, raise, cancel, expire); server (matched) |
+| `bids/{id}` | `Bid` + `driverUid`, `customerUid` | The driver (create, update, withdraw); the customer (decline); server (won/lost) |
+| `trips/{id}` | `Trip` + `customerUid`, `driverUid`, `members`, copies of both places | Server creates; both people update within their role |
+| `messages/{id}` | `ChatMessage` + `senderUid`, `members` | Either person on the trip |
+| `reports/{id}` | `Report` + `fromUid` | Anyone signed in creates; admins resolve |
+| `liveShares/{id}` | `LiveShare` + `ownerUid` | The owner; anyone with the id can read it |
+| `payments/{reference}` | Wallet top-ups (`PaymentDoc`) | Server only |
+| `config/settings` | `Settings` (ticket prices, fares) | Admins |
+| `otp/*`, `otpIp/*` | Login codes and send counts | Server only (no rule allows access) |
+
+The rules are in `firestore.rules`, and the composite indexes in `firestore.indexes.json`.
+
+## Realtime Database
+
+`driverLocations/{uid}` = `{ lat, lng, g (geohash), at, accuracy }`. An online driver writes it every 5 seconds, and it's removed when they go offline or disconnect. Rules: `database.rules.json`.
+
+## Server routes (Admin SDK, `src/lib/server/*`)
+
+| Route | Does |
+|---|---|
+| `POST /api/auth/send-code`, `/verify-code` | Login codes (above) |
+| `POST /api/trips/accept` | Transaction: checks the request is open and the bid active, creates the trip, marks the request matched and the other bids lost |
+| `POST /api/wallet/topup` | Starts a Paystack checkout (card, USSD) or a Pay-with-Transfer account |
+| `POST /api/wallet/verify` | Asks Paystack (`/transaction/verify`) and credits the wallet once, if paid in full in NGN |
+| `POST /api/wallet/ticket` | Transaction: takes the ticket price from the balance and issues today's ticket |
+| `POST /api/wallet/sim-pay` | Payment simulator's "Pay" (off in production) |
+| `POST /api/paystack/webhook` | HMAC-SHA512 signature check, then settles like `/verify`. Paystack → Settings → Webhooks |
+| `POST /api/paystack/reconcile` | Re-checks unfinished payments from the last 24 h (`Authorization: Bearer $CRON_SECRET`) |
+| `GET /api/share/{tripId}` | Public trip tracking, without payout details or user ids |
+
+Only `/transaction/verify` credits money. The webhook and a driver returning from checkout just prompt that check. The pattern is ported from the MBGN project's `server/payments.js`.
+
+## Local development
+
+```
+npm run dev:cloud     # emulators (Auth 9099, Firestore 8080, Database 9000, UI 4000) + next dev on 3100
+npm run dev           # demo mode, no Firebase
+```
+
+The emulators keep their data in `.firebase-data/`. With the emulators, each browser tab keeps its own sign-in, so one window can be a customer in one tab and a driver in another.

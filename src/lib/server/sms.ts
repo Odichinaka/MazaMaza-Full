@@ -1,0 +1,119 @@
+// Text messages through BulkSMSNigeria (API v2). With no BULKSMSNIGERIA_API_TOKEN (local development), nothing
+// is sent: the caller gets the message back to show on screen. Production refuses to run without a token.
+//
+//   POST https://www.bulksmsnigeria.com/api/v2/sms   Authorization: Bearer <token>
+//   { from, to: "2348030000000", body, gateway, append_sender }
+//   → { status: "success", code: "BSNG-0000", data: { message_id, cost, ... } }
+//   → { status: "error", code: "BSNG-xxxx", error: { message, code, description } }
+//
+// Login codes must go on the corporate/OTP route ("otp"); the default "direct-refund" route rejects them
+// (BSNG-2013). BULKSMSNIGERIA_SANDBOX=1 uses their sandbox: same token, no real text, no charge.
+
+import { HttpError } from "./firebase-admin";
+
+const LIVE_URL = "https://www.bulksmsnigeria.com/api/v2";
+const SANDBOX_URL = "https://www.bulksmsnigeria.com/api/sandbox/v2";
+
+const emulated = () => !!process.env.FIRESTORE_EMULATOR_HOST || process.env.NEXT_PUBLIC_FIREBASE_EMULATORS === "1";
+
+export function smsConfig() {
+  const token = process.env.BULKSMSNIGERIA_API_TOKEN?.trim() ?? "";
+  const production = process.env.NODE_ENV === "production" && !emulated();
+  if (production && !token) throw new HttpError(503, "Text messages aren't set up yet (BULKSMSNIGERIA_API_TOKEN is missing).");
+  const sandbox = process.env.BULKSMSNIGERIA_SANDBOX === "1";
+  return {
+    token,
+    production,
+    sandbox,
+    baseUrl: sandbox ? SANDBOX_URL : LIVE_URL,
+    // Up to 11 letters or digits, and it must be approved for the OTP route in the BulkSMSNigeria dashboard.
+    sender: (process.env.BULKSMSNIGERIA_SENDER?.trim() || "MazaMaza").slice(0, 11),
+    gateway: process.env.BULKSMSNIGERIA_GATEWAY?.trim() || "otp",
+  };
+}
+
+export interface SmsResult {
+  sent: boolean;
+  /** Only when simulated: what would have been texted, so development can show it. */
+  simulated?: string;
+  messageId?: string | null;
+}
+
+/** What to tell the person, and what to log, for BulkSMSNigeria's error codes. */
+const PROBLEMS: Record<string, string> = {
+  "BSNG-1001": "the API token is wrong or missing",
+  "BSNG-1002": "the BulkSMSNigeria account is disabled",
+  "BSNG-1003": "the BulkSMSNigeria account is dormant",
+  "BSNG-1005": "the account needs BulkSMSNigeria's approval before sending",
+  "BSNG-1009": "this server's IP address isn't on the account's whitelist",
+  "BSNG-2004": "the sender ID format is invalid",
+  "BSNG-2011": "the sender ID isn't registered or approved yet",
+  "BSNG-2013": "codes must use the OTP route (set BULKSMSNIGERIA_GATEWAY=otp and get the sender ID approved for it)",
+  "BSNG-3001": "the SMS wallet balance is too low (sending pauses below ₦500)",
+  "BSNG-3003": "the daily sending limit is used up",
+  "BSNG-3004": "too many requests to BulkSMSNigeria",
+  "BSNG-3006": "BulkSMSNigeria's gateway is down",
+};
+
+/** Sends one text. `to` is 13 digits starting 234. */
+export async function sendSms(to: string, body: string): Promise<SmsResult> {
+  const { token, baseUrl, sender, gateway, sandbox } = smsConfig();
+  if (!token) {
+    console.log(`[sms simulator] to ${to}: ${body}`);
+    return { sent: false, simulated: body };
+  }
+  let res: Response;
+  try {
+    res = await fetch(`${baseUrl}/sms`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", Accept: "application/json" },
+      // The sandbox rejects every gateway name (checked 24 Nov 2026), so it gets none.
+      body: JSON.stringify({ from: sender, to, body, append_sender: "none", ...(sandbox ? {} : { gateway }) }),
+      signal: AbortSignal.timeout(15_000),
+      cache: "no-store",
+    });
+  } catch (err) {
+    console.error("BulkSMSNigeria unreachable:", err instanceof Error ? err.message : err);
+    throw new HttpError(502, "We couldn't text your code just now. Try again in a minute.");
+  }
+  const data = (await res.json().catch(() => null)) as {
+    status?: string;
+    code?: string;
+    message?: string;
+    data?: { message_id?: string; id?: string; gateway_used?: string; route_notice?: string; skipped_recipients?: string[]; errors?: Record<string, string[]> };
+    error?: { message?: string; code?: string };
+  } | null;
+
+  if (!res.ok || data?.status !== "success") {
+    const code = data?.code ?? data?.error?.code ?? `HTTP ${res.status}`;
+    const detail = data?.data?.errors ? JSON.stringify(data.data.errors) : (data?.error?.message ?? data?.message ?? "unknown error");
+    console.error(`BulkSMSNigeria send failed (${code}): ${PROBLEMS[code] ?? detail}`);
+    if (code === "BSNG-2006" || code === "BSNG-3002") throw new HttpError(400, "We can't text that number. Check it and try again.");
+    if (code === "BSNG-3004") throw new HttpError(429, "Too many codes right now. Try again in a minute.");
+    throw new HttpError(502, "We couldn't text your code just now. Try again in a minute.");
+  }
+  if (data.data?.skipped_recipients?.includes(to)) {
+    console.error(`BulkSMSNigeria skipped ${to} on the ${gateway} route: ${data.data.route_notice ?? "no notice"}`);
+    throw new HttpError(502, "We couldn't text a code to that network yet. Try again later or contact support.");
+  }
+  if (data.data?.route_notice) console.warn(`BulkSMSNigeria route notice: ${data.data.route_notice}`);
+  if (sandbox) console.log(`[sms sandbox] to ${to}: ${body}`);
+  return { sent: true, messageId: data.data?.message_id ?? data.data?.id ?? null, simulated: sandbox ? body : undefined };
+}
+
+/**
+ * The account balance in naira, for an admin health check. The live API answers
+ * { data: { status: "success" }, balance: { total_balance, sms_wallet, … } }, unlike its docs.
+ */
+export async function smsBalance() {
+  const { token, baseUrl } = smsConfig();
+  if (!token) return null;
+  const res = await fetch(`${baseUrl}/balance`, { headers: { Authorization: `Bearer ${token}`, Accept: "application/json" }, cache: "no-store" });
+  const data = (await res.json().catch(() => null)) as {
+    status?: string;
+    data?: { status?: string; balance?: number };
+    balance?: { total_balance?: number; sms_wallet?: string };
+  } | null;
+  if (data?.status !== "success" && data?.data?.status !== "success") return null;
+  return { total: Number(data.balance?.total_balance ?? data.data?.balance ?? 0), smsWallet: Number(data.balance?.sms_wallet ?? 0) };
+}

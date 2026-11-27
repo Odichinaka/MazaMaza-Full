@@ -1,0 +1,14 @@
+node_modules
+.next
+.next-*
+.git
+.env*
+!.env.example
+.firebase-data
+.firebase
+firebase-key.json
+*-firebase-adminsdk-*.json
+*.log
+deploy
+docs
+tsconfig.tsbuildinfo

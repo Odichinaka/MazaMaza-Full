@@ -1,0 +1,151 @@
+rules_version = '2';
+
+// Maza-Maza security rules. The browser writes its own records directly; anything that moves money or
+// decides between two people (accepting a bid, wallet top-ups, day tickets) goes through the Next.js API,
+// which uses the Admin SDK and skips these rules. See docs/data-model.md.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function me() { return request.auth.uid; }
+    function isAdmin() { return signedIn() && request.auth.token.admin == true; }
+    function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+    function onlyChanges(keys) { return changed().hasOnly(keys); }
+    function docPath(col, id) { return /databases/$(database)/documents/$(col)/$(id); }
+    function approvedDriver() {
+      return signedIn() && exists(docPath('drivers', me())) && get(docPath('drivers', me())).data.status == 'approved';
+    }
+    function suspended() {
+      return exists(docPath('users', me())) && get(docPath('users', me())).data.get('suspended', false) == true;
+    }
+
+    // Prices, ticket fees and offer rules. Everyone reads them; only admins change them.
+    match /config/settings {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // Private account details: name, phone, email, saved places, emergency contacts.
+    match /users/{uid} {
+      allow read: if signedIn() && (me() == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if signedIn() && me() == uid && !('suspended' in request.resource.data);
+      allow update: if signedIn() && (
+        (me() == uid && !changed().hasAny(['suspended'])) ||
+        (isAdmin() && onlyChanges(['suspended']))
+      );
+    }
+
+    // A driver's public profile (customers see it on bids and trips), their status and wallet balance.
+    match /drivers/{uid} {
+      allow read: if signedIn();
+      allow create: if signedIn() && me() == uid
+        && request.resource.data.status in ['none', 'pending']
+        && !('balance' in request.resource.data);
+      allow update: if signedIn() && (
+        (me() == uid
+          && !changed().hasAny(['balance', 'rating'])
+          && (!changed().hasAny(['status'])
+              || (resource.data.status in ['none', 'rejected'] && request.resource.data.status == 'pending'))) ||
+        (isAdmin() && onlyChanges(['status']))
+      );
+
+      // Written only by the server, after Paystack confirms a payment or a ticket is bought.
+      match /wallet/{id} {
+        allow read: if signedIn() && (me() == uid || isAdmin());
+        allow write: if false;
+      }
+      match /tickets/{id} {
+        allow read: if signedIn() && (me() == uid || isAdmin());
+        allow write: if false;
+      }
+    }
+    match /{path=**}/tickets/{id} { allow read: if isAdmin(); }
+    match /{path=**}/wallet/{id} { allow read: if isAdmin(); }
+
+    // Driver applications, one per person. Admins approve or reject them.
+    match /applications/{uid} {
+      allow read: if signedIn() && (me() == uid || isAdmin());
+      allow create, update: if signedIn() && (
+        (me() == uid && request.resource.data.status == 'pending') || isAdmin()
+      );
+    }
+
+    // A customer's offer. Approved drivers see open ones; the customer can raise, cancel or let it expire.
+    // Matching it to a driver happens on the server.
+    match /requests/{id} {
+      allow read: if signedIn() && (resource.data.customerUid == me() || approvedDriver() || isAdmin());
+      allow create: if signedIn() && !suspended()
+        && request.resource.data.customerUid == me()
+        && request.resource.data.status == 'open'
+        && request.resource.data.offer is int && request.resource.data.offer > 0;
+      allow update: if signedIn() && resource.data.customerUid == me()
+        && resource.data.status == 'open'
+        && onlyChanges(['offer', 'expiresAt', 'status'])
+        && request.resource.data.status in ['open', 'cancelled', 'expired'];
+    }
+
+    // A driver accepting or countering an offer. The customer can only decline it.
+    match /bids/{id} {
+      allow read: if signedIn() && (resource.data.driverUid == me() || resource.data.customerUid == me() || isAdmin());
+      allow create: if approvedDriver()
+        && request.resource.data.driverUid == me()
+        && request.resource.data.status == 'active'
+        && get(docPath('requests', request.resource.data.requestId)).data.status == 'open'
+        && get(docPath('requests', request.resource.data.requestId)).data.customerUid == request.resource.data.customerUid;
+      allow update: if signedIn() && (
+        (resource.data.driverUid == me() && resource.data.status == 'active'
+          && onlyChanges(['kind', 'amount', 'etaMin', 'nextJob', 'createdAt'])) ||
+        (resource.data.customerUid == me() && resource.data.status == 'active'
+          && onlyChanges(['status']) && request.resource.data.status == 'declined')
+      );
+      allow delete: if signedIn() && resource.data.driverUid == me() && resource.data.status == 'active';
+    }
+
+    // Trips are created by the server when a customer accepts a bid. Both people move them along.
+    match /trips/{id} {
+      function tripChangeOk() {
+        let c = changed();
+        return !c.hasAny(['customerUid', 'driverUid', 'members', 'price', 'requestId', 'customer', 'driver',
+                          'createdAt', 'mode', 'pickupId', 'dropId', 'pickupPlace', 'dropPlace', 'nextJob'])
+          && (me() == resource.data.customerUid || !c.hasAny(['rating', 'tags', 'review', 'customerPaid']))
+          && (me() == resource.data.driverUid || !c.hasAny(['driverConfirmedPaid']))
+          && (me() == resource.data.driverUid || !c.hasAny(['stage'])
+              || request.resource.data.stage in ['cancelled', 'completed']);
+      }
+      allow read: if signedIn() && (me() in resource.data.members || isAdmin());
+      allow create: if false;
+      allow update: if signedIn() && me() in resource.data.members && tripChangeOk();
+    }
+
+    // Trip chat between the customer and the driver.
+    match /messages/{id} {
+      allow read: if signedIn() && (me() in resource.data.members || isAdmin());
+      allow create: if signedIn()
+        && request.resource.data.senderUid == me()
+        && me() in request.resource.data.members
+        && request.resource.data.members == get(docPath('trips', request.resource.data.tripId)).data.members
+        && request.resource.data.body is string && request.resource.data.body.size() <= 1000;
+    }
+
+    // Complaints and SOS alerts. Admins read and resolve them.
+    match /reports/{id} {
+      allow read: if isAdmin() || (signedIn() && resource.data.fromUid == me());
+      allow create: if signedIn() && request.resource.data.fromUid == me() && request.resource.data.status == 'open';
+      allow update: if isAdmin() && onlyChanges(['status']);
+    }
+
+    // Live-location links. Anyone holding the (unguessable) link can open one; nobody can list them.
+    match /liveShares/{id} {
+      allow get: if true;
+      allow list: if signedIn() && resource.data.ownerUid == me();
+      allow create: if signedIn() && request.resource.data.ownerUid == me();
+      allow update: if signedIn() && resource.data.ownerUid == me() && onlyChanges(['until', 'stopped', 'last']);
+    }
+
+    // Wallet top-ups. Server-written; a driver can read their own.
+    match /payments/{reference} {
+      allow read: if signedIn() && (resource.data.uid == me() || isAdmin());
+      allow write: if false;
+    }
+  }
+}
