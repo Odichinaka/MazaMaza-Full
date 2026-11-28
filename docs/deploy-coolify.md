@@ -13,7 +13,8 @@ or `npx firebase deploy --only firestore,database --project live`.
 
 ## 1. The web app
 
-1. Coolify → **New Resource → Application** → your GitHub repo (connect the GitHub App if asked), branch `main`.
+1. Coolify → **New Resource → Application** → the private GitHub repo `JoshTheCodre/maza-maza-app` (connect Coolify's
+   GitHub App and give it access to this repo), branch `main`.
 2. **Build pack: Dockerfile.** Base directory `/`. Port **3000**.
 3. **Domain:** `https://your-domain` (Coolify's Traefik issues the certificate).
 4. **Environment Variables → Developer view:** paste all of `.env.coolify`. Tick **Build Variable** on every
