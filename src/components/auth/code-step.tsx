@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useNow } from "@/hooks/use-now";
-import { CLOUD } from "@/lib/firebase/env";
+import { CLOUD, RECAPTCHA_ID, SMS_PROVIDER } from "@/lib/firebase/env";
 import { useStore } from "@/lib/store";
 import { toast } from "@/lib/toasts";
 import { AuthStep, DEV_CODE_KEY, PHONE_KEY, PillButton, readSession, removeSession, writeSession } from "./auth-parts";
@@ -177,6 +177,8 @@ export function CodeStep({ intent }: { intent: AuthIntent }) {
           Wrong number? Change it
         </button>
       </div>
+      {/* For "Send a new code": Firebase's invisible "not a robot" check attaches here. */}
+      {CLOUD && SMS_PROVIDER === "firebase" && <div id={RECAPTCHA_ID} />}
     </AuthStep>
   );
 }

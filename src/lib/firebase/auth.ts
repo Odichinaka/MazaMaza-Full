@@ -1,25 +1,82 @@
 "use client";
 
-// Phone sign-in. Our server texts a 6-digit code through BulkSMSNigeria and checks it (see lib/server/otp.ts),
-// then hands back a Firebase custom token, so Firebase Auth still holds the account and guards the data.
-// With no SMS key set (local development) the server says the code instead of texting it.
+// Phone sign-in. NEXT_PUBLIC_SMS_PROVIDER picks who texts the 6-digit code:
+//  • "firebase": Firebase Authentication texts and checks it itself (signInWithPhoneNumber, with an invisible
+//    reCAPTCHA). No BulkSMSNigeria approval needed. The screen must render <div id={RECAPTCHA_ID} />.
+//  • "bulksms" (default): our server texts it through BulkSMSNigeria and checks it (lib/server/otp.ts), then hands
+//    back a Firebase custom token. With no SMS key (local development) the server says the code instead.
+// Either way it's the same Firebase account for a number: Firebase's phone sign-in finds the user who already has
+// that number, and the BulkSMS route looks the number up (getUserByPhoneNumber) before creating anyone.
 
 import {
   EmailAuthProvider,
   linkWithCredential,
   onIdTokenChanged,
   reauthenticateWithCredential,
+  RecaptchaVerifier,
   signInWithCustomToken,
   signInWithEmailAndPassword,
+  signInWithPhoneNumber,
   signOut,
   unlink,
   updatePassword,
   verifyBeforeUpdateEmail,
+  type ConfirmationResult,
   type User,
 } from "firebase/auth";
 import { firebaseAuth } from "./client";
+import { RECAPTCHA_ID, SMS_PROVIDER } from "./env";
 
 export class AuthError extends Error {}
+
+/** "+234 803 000 0000" → "+2348030000000", the form Firebase wants. */
+const e164 = (phone: string) => `+${phone.replace(/\D/g, "")}`;
+
+// Firebase route: the code sent last, kept in memory between the phone and code screens (a reload starts over).
+let pending: { phone: string; result: ConfirmationResult } | null = null;
+let verifier: RecaptchaVerifier | null = null;
+
+function dropVerifier() {
+  try {
+    verifier?.clear();
+  } catch {
+    /* its element may already be gone after moving between screens */
+  }
+  verifier = null;
+}
+
+/** Firebase's phone sign-in errors in words people understand. */
+function smsMessage(err: unknown) {
+  const c = typeof err === "object" && err && "code" in err ? String((err as { code: unknown }).code) : "";
+  switch (c) {
+    case "auth/invalid-phone-number":
+    case "auth/missing-phone-number":
+      return "That phone number doesn't look right.";
+    case "auth/invalid-verification-code":
+      return "That code isn't right. Check it and try again.";
+    case "auth/code-expired":
+    case "auth/missing-verification-id":
+      return "That code has expired. Ask for a new one.";
+    case "auth/too-many-requests":
+    case "auth/quota-exceeded":
+      return "Too many codes for now. Wait a few minutes and try again.";
+    case "auth/captcha-check-failed":
+    case "auth/invalid-app-credential":
+      return "We couldn't check you're not a robot. Reload the page and try again.";
+    case "auth/network-request-failed":
+      return "No connection. Check your internet and try again.";
+    case "auth/user-disabled":
+      return "This account is closed. Contact support from the Help page.";
+    case "auth/operation-not-allowed":
+    case "auth/billing-not-enabled":
+    case "auth/unauthorized-domain":
+      console.error("Firebase phone sign-in isn't set up for this site:", c);
+      return "We can't send codes right now. Please try again later.";
+    default:
+      console.warn("Phone sign-in failed:", c || err);
+      return "We couldn't send or check your code. Try again.";
+  }
+}
 
 async function post<T>(path: string, body: unknown): Promise<T> {
   let res: Response;
@@ -33,13 +90,37 @@ async function post<T>(path: string, body: unknown): Promise<T> {
   return data;
 }
 
-/** Texts a sign-in code. In local development without an SMS key, resolves with the code to show. */
+/** Texts a sign-in code. BulkSMS route in local development without an SMS key: resolves with the code to show. */
 export async function sendCode(phone: string): Promise<{ devCode?: string; resendIn: number }> {
+  if (SMS_PROVIDER === "firebase") {
+    const auth = firebaseAuth();
+    dropVerifier();
+    if (!document.getElementById(RECAPTCHA_ID)) throw new AuthError("Reload the page and try again.");
+    verifier = new RecaptchaVerifier(auth, RECAPTCHA_ID, { size: "invisible" });
+    try {
+      pending = { phone, result: await signInWithPhoneNumber(auth, e164(phone), verifier) };
+    } catch (err) {
+      dropVerifier();
+      throw new AuthError(smsMessage(err));
+    }
+    return { resendIn: 30 };
+  }
   return post("/api/auth/send-code", { phone });
 }
 
 /** Checks the code and signs in to Firebase. Throws an AuthError with words to show. */
 export async function confirmCode(phone: string, code: string): Promise<User> {
+  if (SMS_PROVIDER === "firebase") {
+    if (!pending || pending.phone !== phone) throw new AuthError("That code has expired. Ask for a new one.");
+    try {
+      const { user } = await pending.result.confirm(code);
+      pending = null;
+      dropVerifier();
+      return user;
+    } catch (err) {
+      throw new AuthError(smsMessage(err));
+    }
+  }
   const { token } = await post<{ token: string }>("/api/auth/verify-code", { phone, code });
   try {
     return (await signInWithCustomToken(firebaseAuth(), token)).user;

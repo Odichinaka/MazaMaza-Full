@@ -9,11 +9,23 @@ The screens use the same zustand store (`src/lib/store.ts`) in both modes. In cl
 
 ## Sign-in
 
+`NEXT_PUBLIC_SMS_PROVIDER` (a build setting) picks who texts the code.
+
+**`firebase`:** Firebase Authentication does it all in the browser: `signInWithPhoneNumber` with an invisible
+reCAPTCHA, then `confirm(code)`. Needs the Phone provider, an SMS region policy and the site's domain in Authorized
+domains (docs/deploy-coolify.md). `/api/auth/send-code` is shut in this mode.
+
+**`bulksms` (default):**
+
 1. `POST /api/auth/send-code` texts a 6-digit code through BulkSMSNigeria (`src/lib/server/sms.ts`, OTP route). Only an HMAC of the code is stored, in `otp/{2348030000000}`.
 2. `POST /api/auth/verify-code` checks it, finds or creates the Firebase user for that phone and returns a custom token.
 3. The browser signs in with `signInWithCustomToken`. Firebase Auth holds the session from then on, and the ID token guards Firestore and the API.
 
 Limits: one code every 30 s and 5 an hour per number, 20 an hour per network, 5 tries per code, codes last 10 minutes. With no `BULKSMSNIGERIA_API_TOKEN` (development) the code is shown on screen instead of texted.
+
+One account per phone number either way: Firebase's phone sign-in signs in the user who already has that number, and
+`verify-code` looks the number up (`getUserByPhoneNumber`) before creating a user. Switching provider keeps everyone's
+account.
 
 Optional password: from Account → Password, the account's email and a password are linked to the same Firebase user (`linkWithCredential` with `EmailAuthProvider`). /login/password then uses `signInWithEmailAndPassword`. Changing or removing the password re-checks the current one first. Firebase holds the password; the store only keeps a marker that one is set. Enable the Email/Password provider in the Firebase console.
 
