@@ -7,7 +7,9 @@ FROM node:24-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY scripts ./scripts
-RUN npm ci --no-audit --no-fund
+# Coolify passes every variable into the build, NODE_ENV=production included, which would make npm leave out the build
+# tools (Tailwind, TypeScript). They never reach the final image.
+RUN npm ci --include=dev --no-audit --no-fund
 
 FROM node:24-alpine AS build
 WORKDIR /app
