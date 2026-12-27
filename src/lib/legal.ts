@@ -59,7 +59,7 @@ export const TERMS: LegalDoc = {
       id: "account",
       title: "Your account",
       blocks: [
-        "You sign up and log in with your phone number and a one-time code we send by WhatsApp or SMS. You then add your name and email. You may also set a password later and use it to log in with your email.",
+        "You sign up and log in with your phone number and a one-time code we send by SMS, or with your Google account. You then add your name and email, and your phone number if you used Google. You may also set a password later and use it to log in with your email.",
         "Keep your phone and any password safe. You are responsible for what happens on your account. Tell us at once at [support email] if you think someone else has used it.",
         "For safety, we may ask you to confirm who you are, for example with a selfie face check.",
       ],
@@ -250,7 +250,7 @@ export const PRIVACY: LegalDoc = {
       blocks: [
         {
           list: [
-            "Account: phone number, name and email. If you set a password, we keep only a protected hash of it, never the password itself.",
+            "Account: phone number, name and email. If you use Google, we get your name, email address and profile picture from Google. If you set a password, we keep only a protected hash of it, never the password itself.",
             "Verification for drivers and riders: NIN and ID details, driver’s licence, photos of documents, a selfie and liveness check, vehicle details, plate number and vehicle papers, and your guarantor’s name, phone number and relationship to you.",
             "Face check for customers (optional): a selfie to confirm it’s really you. Face data is sensitive personal data, so we only use it with your explicit consent.",
             "Location: your precise location when you set a pickup, during trips, while drivers and riders are online, and while you share a live-location link or send an SOS. We don’t track you when the app is closed.",
@@ -298,7 +298,7 @@ export const PRIVACY: LegalDoc = {
           list: [
             "Other users, only what a trip needs. Drivers and riders see the customer’s first name, rating, pickup and drop-off. Customers see the driver’s or rider’s first name, photo, rating, vehicle, plate number and live location during the trip. Receivers see the rider’s first name, vehicle, plate number, position and arrival time. Phone numbers stay private in chat.",
             "People you choose: anyone you send a trip link, live-location link or SOS message to.",
-            "Service providers who work for us under contract: cloud hosting and database (Google Firebase / Google Cloud, and our server host [provider]), payments (Paystack), identity verification ([provider]), one-time codes by WhatsApp and SMS ([provider]), maps and routing (OpenStreetMap-based services [and Google Maps]), and email ([provider]).",
+            "Service providers who work for us under contract: cloud hosting and database (Google Firebase / Google Cloud, and our server host [provider]), payments (Paystack), identity verification ([provider]), one-time codes by SMS ([provider]), maps and routing (OpenStreetMap-based services [and Google Maps]), and email ([provider]).",
             "Police, courts or regulators, when the law requires it or to protect someone’s life or safety.",
             "A buyer or successor if Maza-Maza is sold or merged, with the same protections.",
           ],
@@ -397,7 +397,7 @@ export const COUNSEL_NOTES: string[] = [
   "NDPA: whether Maza-Maza must register with the NDPC as a data controller of major importance; appointing the DPO; a data protection impact assessment for location tracking and face data; and filing duties under the NDPC's General Application and Implementation Directive (GAID) 2025.",
   "Explicit consent wording and flow for face data (driver selfie and liveness checks, and the optional customer face check).",
   "Retention periods for each data type in the Privacy Policy.",
-  "Processor agreements and transfer basis for each provider. The identity-verification and WhatsApp/SMS code providers are still being chosen.",
+  "Processor agreements and transfer basis for each provider. The identity-verification and SMS code providers are still being chosen. Google sign-in also shares data with Google, which acts for itself there.",
   "Process for handling police and regulator data requests.",
   "Product follow-ups the documents assume: an in-app 'delete my account' option, and a marketing opt-in, both still to build.",
 ];

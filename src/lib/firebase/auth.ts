@@ -7,16 +7,23 @@
 //    back a Firebase custom token. With no SMS key (local development) the server says the code instead.
 // Either way it's the same Firebase account for a number: Firebase's phone sign-in finds the user who already has
 // that number, and the BulkSMS route looks the number up (getUserByPhoneNumber) before creating anyone.
+//
+// Google is the other way in, for when a text doesn't come. Firebase can't know that a Google account and a phone
+// number are the same person, so an account holds both only after its owner connects them: connectGoogle() from a
+// phone account, linkPhone() from a Google one.
 
 import {
   EmailAuthProvider,
+  GoogleAuthProvider,
   linkWithCredential,
+  linkWithPopup,
   onIdTokenChanged,
   reauthenticateWithCredential,
   RecaptchaVerifier,
   signInWithCustomToken,
   signInWithEmailAndPassword,
   signInWithPhoneNumber,
+  signInWithPopup,
   signOut,
   unlink,
   updatePassword,
@@ -78,10 +85,11 @@ function smsMessage(err: unknown) {
   }
 }
 
-async function post<T>(path: string, body: unknown): Promise<T> {
+async function post<T>(path: string, body: unknown, token?: string): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const headers = { "Content-Type": "application/json", ...(token && { Authorization: `Bearer ${token}` }) };
+    res = await fetch(path, { method: "POST", headers, body: JSON.stringify(body) });
   } catch {
     throw new AuthError("No connection. Check your internet and try again.");
   }
@@ -149,9 +157,103 @@ export async function isAdminUser(fresh = false) {
 
 export const authMessage = (err: unknown) => (err instanceof Error ? err.message : "Something went wrong signing you in. Try again.");
 
-/* ---------- Optional password (email + password linked to the phone account) ---------- */
-
 const code = (err: unknown) => (typeof err === "object" && err && "code" in err ? String((err as { code: unknown }).code) : "");
+
+/* ---------- Google ---------- */
+
+const GOOGLE = "google.com";
+
+/** Always shows Google's account list, so a shared phone doesn't pick the wrong person. */
+function googleProvider() {
+  const p = new GoogleAuthProvider();
+  p.setCustomParameters({ prompt: "select_account" });
+  return p;
+}
+
+/** The person closed Google's window, or tapped twice. Nothing went wrong. */
+const changedMind = (err: unknown) => ["auth/popup-closed-by-user", "auth/cancelled-popup-request", "auth/user-cancelled"].includes(code(err));
+
+function googleMessage(err: unknown) {
+  switch (code(err)) {
+    case "auth/popup-blocked":
+      return "Your browser blocked the Google window. Allow pop-ups for this site and try again.";
+    case "auth/network-request-failed":
+      return "No connection. Check your internet and try again.";
+    case "auth/user-disabled":
+      return "This account is closed. Contact support from the Help page.";
+    case "auth/credential-already-in-use":
+    case "auth/email-already-in-use":
+      return "That Google account already has its own Maza-Maza account. Use a different one.";
+    case "auth/requires-recent-login":
+      return "For your safety, log out and log in again, then try this again.";
+    case "auth/unauthorized-domain":
+    case "auth/operation-not-allowed":
+      console.error("Google sign-in isn't set up for this site:", code(err));
+      return "Google isn't available right now. Use your phone number instead.";
+    default:
+      console.warn("Google sign-in failed:", code(err) || err);
+      return "Google sign-in didn't work. Try again, or use your phone number.";
+  }
+}
+
+/** Opens Google's window and signs in. Null when the person closes it. Call it straight from a tap, or it's blocked. */
+export async function signInWithGoogle(): Promise<User | null> {
+  try {
+    return (await signInWithPopup(firebaseAuth(), googleProvider())).user;
+  } catch (err) {
+    if (changedMind(err)) return null;
+    throw new AuthError(googleMessage(err));
+  }
+}
+
+/** Adds Google to the signed-in account, so either way in opens the same one. False when the person closes the window. */
+export async function connectGoogle() {
+  const user = firebaseAuth().currentUser;
+  if (!user) throw new AuthError("Log in again to connect Google.");
+  try {
+    await linkWithPopup(user, googleProvider());
+    return true;
+  } catch (err) {
+    if (changedMind(err)) return false;
+    throw new AuthError(googleMessage(err));
+  }
+}
+
+export interface LoginMethods {
+  /** The connected Google account, if there is one. */
+  google: { name: string; email: string } | null;
+  /** Whether a phone number has been checked with a code, so it can log in to this account. */
+  phone: boolean;
+}
+
+/** How the signed-in person can log in. Null when signed out. */
+export async function loginMethods(): Promise<LoginMethods | null> {
+  const auth = firebaseAuth();
+  await auth.authStateReady();
+  const user = auth.currentUser;
+  if (!user) return null;
+  const google = user.providerData.find((p) => p.providerId === GOOGLE);
+  return { google: google ? { name: google.displayName ?? "", email: google.email ?? "" } : null, phone: !!user.phoneNumber };
+}
+
+/** Checks a code from sendCode() and adds that number to the signed-in Google account, so it can log in too. */
+export async function linkPhone(phone: string, sms: string) {
+  const user = firebaseAuth().currentUser;
+  if (!user) throw new AuthError("Log in again to add your number.");
+  await post("/api/auth/link-phone", { phone, code: sms }, await user.getIdToken());
+  await user.reload();
+  await user.getIdToken(true);
+}
+
+/** For someone who used Google but already has a phone account: removes the empty Google one, then signs out. */
+export async function leaveEmptyAccount() {
+  const user = firebaseAuth().currentUser;
+  // If it can't be removed it's only an empty account left behind, so carry on to the phone log in.
+  if (user) await post("/api/auth/leave-empty", {}, await user.getIdToken()).catch(() => {});
+  await signOut(firebaseAuth());
+}
+
+/* ---------- Optional password (email + password linked to the account) ---------- */
 
 /** Firebase's password errors in words people understand. */
 function passwordMessage(err: unknown) {
@@ -169,7 +271,7 @@ function passwordMessage(err: unknown) {
     case "auth/too-many-requests":
       return "Too many tries. Wait a few minutes and try again.";
     case "auth/requires-recent-login":
-      return "For your safety, log in again with a code to your phone, then try this again.";
+      return "For your safety, log out and log in again, then try this again.";
     case "auth/network-request-failed":
       return "No connection. Check your internet and try again.";
     default:

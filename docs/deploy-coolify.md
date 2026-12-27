@@ -35,6 +35,10 @@ With the two eBulkSMS lines empty, texts go through BulkSMSNigeria instead, whic
 5. **Health check:** path `/api/health`.
 6. **Deploy.** The first build takes a few minutes.
 
+**Google sign-in:** Firebase console → Authentication → Settings → Authorized domains → add the site's domain (for example
+`mazamaza.useqitt.app`). The Google provider is already on. Until the domain is there, the button says Google isn't
+available and to use a phone number.
+
 ## 2. Scheduled tasks (on the web app)
 
 | Command | Schedule | What it does |

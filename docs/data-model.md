@@ -27,6 +27,19 @@ One account per phone number either way: Firebase's phone sign-in signs in the u
 `verify-code` looks the number up (`getUserByPhoneNumber`) before creating a user. Switching provider keeps everyone's
 account.
 
+**Google** (cloud mode only) is the other way in, offered on /login, /signup and the code screen for when a text doesn't
+come. It uses `signInWithPopup`, so it needs the Google provider on and the site's domain in Authorized domains.
+
+- A new Google user gives a phone number at /welcome. It's saved in `users/{uid}.phone` but not checked, so it's only for
+  reaching them. Never log anyone in by that field.
+- Firebase can't tell that a Google account and a phone number are one person. They become one account only when the
+  owner connects them in Account → Profile: "Connect Google" (`linkWithPopup`) or "Verify it to log in with your phone too"
+  (`POST /api/auth/link-phone`, which checks a code first). A number that already has a named account can't be taken.
+- /welcome also offers the other way in, for someone who picked the wrong one. Going from Google to phone removes the
+  empty Google account first (`POST /api/auth/leave-empty`; it refuses if the account has a name or a phone).
+- If a phone account has a password on an unchecked email, and Google is then used with that same email, Firebase keeps
+  the account but drops its password and phone login, to stop takeovers. The owner verifies the number again in Profile.
+
 Optional password: from Account → Password, the account's email and a password are linked to the same Firebase user (`linkWithCredential` with `EmailAuthProvider`). /login/password then uses `signInWithEmailAndPassword`. Changing or removing the password re-checks the current one first. Firebase holds the password; the store only keeps a marker that one is set. Enable the Email/Password provider in the Firebase console.
 
 Admins have the custom claim `admin: true`: `npm run make-admin -- +2348030000000` (add `--live` for the real project).
@@ -68,6 +81,7 @@ The rules are in `firestore.rules`, and the composite indexes in `firestore.inde
 | Route | Does |
 |---|---|
 | `POST /api/auth/send-code`, `/verify-code` | Login codes (above) |
+| `POST /api/auth/link-phone`, `/leave-empty` | Adds a checked number to a Google account; removes an unfinished Google account |
 | `POST /api/trips/accept` | Transaction: checks the request is open and the bid active, creates the trip, marks the request matched and the other bids lost |
 | `POST /api/wallet/topup` | Starts a Paystack checkout (card, USSD) or a Pay-with-Transfer account |
 | `POST /api/wallet/verify` | Asks Paystack (`/transaction/verify`) and credits the wallet once, if paid in full in NGN |

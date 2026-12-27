@@ -5,12 +5,9 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Sheet } from "@/components/ui/sheet";
 import { CLOUD, RECAPTCHA_ID, SMS_PROVIDER } from "@/lib/firebase/env";
-import { AuthStep, DEV_CODE_KEY, NigeriaFlag, PHONE_KEY, PillButton, removeSession, WhatsAppIcon, writeSession } from "./auth-parts";
+import { fullPhone, isMobile, localDigits, spacedDigits } from "@/lib/phone";
+import { AuthStep, DEV_CODE_KEY, NigeriaFlag, PHONE_KEY, PillButton, removeSession, writeSession } from "./auth-parts";
 import { FLOWS, type AuthIntent } from "./flows";
-
-/** Accepts 0803 000 0000, 803 000 0000 or +234 803 000 0000 and returns the 10 digits after +234. */
-const localDigits = (v: string) => v.replace(/\D/g, "").replace(/^234/, "").replace(/^0/, "").slice(0, 10);
-const pretty = (d: string) => [d.slice(0, 3), d.slice(3, 6), d.slice(6)].filter(Boolean).join(" ");
 
 export function PhoneStep({ intent }: { intent: AuthIntent }) {
   const router = useRouter();
@@ -20,12 +17,12 @@ export function PhoneStep({ intent }: { intent: AuthIntent }) {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const digits = localDigits(value);
-  const ok = digits.length === 10 && /^[789]/.test(digits);
+  const ok = isMobile(digits);
   const flow = FLOWS[intent];
 
   const submit = async () => {
     if (!ok || sending) return;
-    const phone = `+234 ${pretty(digits)}`;
+    const phone = fullPhone(digits);
     if (CLOUD) {
       // Firebase or our server (BulkSMSNigeria) texts the code. Without an SMS key (development) the server hands it back.
       setSending(true);
@@ -56,9 +53,9 @@ export function PhoneStep({ intent }: { intent: AuthIntent }) {
       }
     >
       <p className="flex items-start gap-3 text-[1.02rem] leading-snug text-muted">
-        {CLOUD ? <MessageSquareText size={24} className="flex-none text-brand" aria-hidden /> : <WhatsAppIcon size={24} />}
+        <MessageSquareText size={24} className="flex-none text-brand" aria-hidden />
         <span>
-          {CLOUD ? "We'll text a code to this number." : "We'll send a code to your WhatsApp."}{" "}
+          We&apos;ll text a code to this number.{" "}
           <button type="button" onClick={() => setLearn(true)} className="font-semibold text-brand">
             Learn more
           </button>
@@ -85,7 +82,7 @@ export function PhoneStep({ intent }: { intent: AuthIntent }) {
           inputMode="tel"
           autoComplete="tel-national"
           autoFocus
-          value={pretty(digits)}
+          value={spacedDigits(digits)}
           onChange={(e) => setValue(e.target.value)}
           placeholder="803 000 0000"
           className="tabular min-h-14 min-w-0 rounded-xl border-2 border-brand bg-surface px-4 text-[1.1rem] font-semibold outline-none placeholder:font-normal placeholder:text-muted"
@@ -100,11 +97,9 @@ export function PhoneStep({ intent }: { intent: AuthIntent }) {
       {/* Firebase's invisible "not a robot" check attaches here when it sends the code. */}
       {CLOUD && SMS_PROVIDER === "firebase" && <div id={RECAPTCHA_ID} />}
 
-      <Sheet open={learn} onClose={() => setLearn(false)} title={CLOUD ? "About your code" : "Why WhatsApp?"}>
+      <Sheet open={learn} onClose={() => setLearn(false)} title="About your code">
         <p className="text-[0.95rem]">
-          {CLOUD
-            ? "We text a 6-digit code to check this number is yours. You log in with it every time, so there's no password to remember. We only use your number for your account and your trips."
-            : "WhatsApp codes arrive faster than SMS and don't depend on network DND settings. We only use it to send your code. If WhatsApp isn't on this number, we'll send an SMS instead."}
+          We text a 6-digit code to check this number is yours. You log in with a code each time, so there&apos;s no password to remember. We only use your number for your account and your trips.
         </p>
       </Sheet>
       <Sheet open={country} onClose={() => setCountry(false)} title="Country">

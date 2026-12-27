@@ -1,8 +1,10 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
-import { AuthStep, PillButton } from "@/components/auth/auth-parts";
+import { useEffect, useRef, useState } from "react";
+import { AuthStep, PHONE_KEY, PillButton, readSession } from "@/components/auth/auth-parts";
+import { GOOGLE_ON, useGoogle } from "@/components/auth/google";
+import { fullPhone, isMobile, localDigits, spacedDigits } from "@/lib/phone";
 import { useStore } from "@/lib/store";
 
 const input =
@@ -11,20 +13,59 @@ const input =
 export default function NamePage() {
   const router = useRouter();
   const s = useStore();
+  const google = useGoogle("login");
+  const uid = s.customer.profile.id;
   const [first, setFirst] = useState("");
   const [last, setLast] = useState("");
   const [email, setEmail] = useState("");
+  // Only for someone who came in with Google, who hasn't given a number yet. Not checked with a code.
+  const [viaGoogle, setViaGoogle] = useState(false);
+  const [digits, setDigits] = useState("");
+  const [switching, setSwitching] = useState(false);
+  const leaving = useRef(false);
   const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
-  const ok = first.trim().length > 0 && last.trim().length > 0 && emailOk;
+  const ok = first.trim().length > 0 && last.trim().length > 0 && emailOk && (!viaGoogle || isMobile(digits));
 
   useEffect(() => {
-    if (!s.signedIn) router.replace("/signup");
+    if (s.signedIn) leaving.current = false;
+    else if (!leaving.current) router.replace("/signup");
   }, [s.signedIn, router]);
+
+  // Google already told us their name and email, and they may have typed a number on the way here.
+  useEffect(() => {
+    if (!GOOGLE_ON) return;
+    let gone = false;
+    void (async () => {
+      const methods = await (await import("@/lib/firebase/auth")).loginMethods();
+      if (gone || !methods) return;
+      setViaGoogle(!!methods.google && !methods.phone);
+      if (!methods.google) return;
+      const [given, ...family] = methods.google.name.trim().split(/\s+/);
+      const { email: known } = methods.google;
+      setFirst((v) => v || given || "");
+      setLast((v) => v || family.join(" "));
+      setEmail((v) => v || known);
+      setDigits((v) => v || localDigits(readSession(PHONE_KEY)));
+    })();
+    return () => {
+      gone = true;
+    };
+  }, [uid]);
 
   const save = () => {
     if (!ok) return;
-    s.setProfile({ name: `${first.trim()} ${last.trim()}`, email: email.trim().toLowerCase() });
+    s.setProfile({ name: `${first.trim()} ${last.trim()}`, email: email.trim().toLowerCase(), ...(viaGoogle && { phone: fullPhone(digits) }) });
     router.push("/welcome/role");
+  };
+
+  // They used Google but already have a phone account: drop the empty Google one, so Google can be connected later.
+  const switchToPhone = async () => {
+    leaving.current = true;
+    setSwitching(true);
+    const { leaveEmptyAccount } = await import("@/lib/firebase/auth");
+    await leaveEmptyAccount();
+    setSwitching(false);
+    router.push("/login/phone");
   };
 
   return (
@@ -57,10 +98,43 @@ export default function NamePage() {
         </label>
         <input id="email" type="email" inputMode="email" autoComplete="email" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} className={input} />
         {email.includes("@") && !emailOk && <p className="text-[0.88rem] font-semibold text-danger">Check your email address.</p>}
+        {viaGoogle && (
+          <>
+            <label htmlFor="phone" className="sr-only">
+              Phone number
+            </label>
+            <input
+              id="phone"
+              type="tel"
+              inputMode="tel"
+              autoComplete="tel-national"
+              placeholder="Phone number"
+              value={spacedDigits(digits)}
+              onChange={(e) => setDigits(localDigits(e.target.value))}
+              className={`tabular ${input}`}
+            />
+            <p className={`text-[0.88rem] ${digits.length === 10 && !isMobile(digits) ? "font-semibold text-danger" : "text-muted"}`}>
+              {digits.length === 10 && !isMobile(digits) ? "Nigerian mobile numbers start with 7, 8 or 9 after +234." : "So our team can reach you if you need help on a trip."}
+            </p>
+          </>
+        )}
         <button type="submit" className="sr-only">
           Continue
         </button>
       </form>
+      {GOOGLE_ON && !s.customer.profile.name && (
+        <p className="text-[0.95rem] text-muted">
+          Already have an account?{" "}
+          <button type="button" disabled={google.busy || switching} onClick={() => void (viaGoogle ? switchToPhone() : google.start())} className="font-bold text-brand disabled:opacity-60">
+            {viaGoogle ? "Log in with phone" : "Log in with Google"}
+          </button>
+        </p>
+      )}
+      {google.error && (
+        <p role="alert" className="text-[0.9rem] font-semibold text-danger">
+          {google.error}
+        </p>
+      )}
     </AuthStep>
   );
 }

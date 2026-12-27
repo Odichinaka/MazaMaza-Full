@@ -87,18 +87,6 @@ export function NigeriaFlag({ size = 22 }: { size?: number }) {
   );
 }
 
-export function WhatsAppIcon({ size = 22 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden className="flex-none">
-      <circle cx="16" cy="16" r="16" fill="#25D366" />
-      <path
-        fill="#ffffff"
-        d="M23.3 8.7A10.2 10.2 0 0 0 7.2 21l-1.4 5.1 5.3-1.4A10.2 10.2 0 0 0 23.3 8.7Zm-7.2 15.7a8.5 8.5 0 0 1-4.3-1.2l-.3-.2-3.2.8.9-3.1-.2-.3a8.5 8.5 0 1 1 7.1 4Zm4.7-6.4c-.3-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a7 7 0 0 1-3.5-3c-.3-.4.3-.4.8-1.4.1-.2 0-.3 0-.5l-.8-1.9c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2c0 1.3.9 2.5 1.1 2.7.1.2 1.8 2.8 4.4 3.9 1.6.7 2.3.8 3.1.6.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.2-.3-.3-.6-.4Z"
-      />
-    </svg>
-  );
-}
-
 /** The welcome illustration: a car, a customer's offer and the driver's yes. */
 export function DealIllustration() {
   return (

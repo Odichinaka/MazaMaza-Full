@@ -63,8 +63,8 @@ export async function sendLoginCode(phone: string, ip: string) {
   return { devCode: result.simulated && !smsConfig().production ? code : undefined, resendIn: RESEND_AFTER_MS / 1000 };
 }
 
-/** Checks a code. Right: returns a Firebase custom token for that phone's account (creating it if new). */
-export async function verifyLoginCode(phone: string, code: unknown) {
+/** Checks a code and uses it up. Throws, with words to show, when it isn't right. */
+async function checkCode(phone: string, code: unknown) {
   if (typeof code !== "string" || !/^\d{6}$/.test(code)) throw new HttpError(400, "Enter the 6-digit code.");
   const db = adminDb();
   const ref = db.collection("otp").doc(phone);
@@ -88,13 +88,52 @@ export async function verifyLoginCode(phone: string, code: unknown) {
   if (outcome === "expired") throw new HttpError(400, "That code has expired. Ask for a new one.");
   if (outcome === "locked") throw new HttpError(429, "Too many wrong codes. Ask for a new one.");
   if (outcome === "wrong") throw new HttpError(400, "That code isn't right. Check it and try again.");
+}
 
+/** The account that logs in with this number, or null. */
+const phoneHolder = (e164: string) =>
+  adminAuth()
+    .getUserByPhoneNumber(e164)
+    .catch((err: { code?: string }) => {
+      if (err?.code === "auth/user-not-found") return null;
+      throw err;
+    });
+
+/** An account "exists" once it has a name (see pathAfterSignIn). Before that it's an unfinished sign-up. */
+const isNamed = async (uid: string) => !!(await adminDb().collection("users").doc(uid).get()).data()?.name;
+
+/** Right code: returns a Firebase custom token for that phone's account (creating it if new). */
+export async function verifyLoginCode(phone: string, code: unknown) {
+  await checkCode(phone, code);
   const e164 = `+${phone}`;
   const auth = adminAuth();
-  const user = await auth.getUserByPhoneNumber(e164).catch(async (err: { code?: string }) => {
-    if (err?.code === "auth/user-not-found") return auth.createUser({ phoneNumber: e164 });
-    throw err;
-  });
+  const user = (await phoneHolder(e164)) ?? (await auth.createUser({ phoneNumber: e164 }));
   if (user.disabled) throw new HttpError(403, "This account is closed. Contact support from the Help page.");
   return { token: await auth.createCustomToken(user.uid), uid: user.uid };
+}
+
+/** Right code: the number can now log in to this (Google) account too, so one person keeps one account. */
+export async function linkPhoneTo(uid: string, phone: string, code: unknown) {
+  const auth = adminAuth();
+  const e164 = `+${phone}`;
+  const me = await auth.getUser(uid);
+  if (me.phoneNumber === e164) return;
+  if (me.phoneNumber) throw new HttpError(409, "You already log in with another number. Contact support to change it.");
+  await checkCode(phone, code);
+  const holder = await phoneHolder(e164);
+  if (holder) {
+    if (await isNamed(holder.uid)) throw new HttpError(409, "This number already has its own Maza-Maza account. Log in with your phone to use it.");
+    // An unfinished sign-up with this number, by the person who just proved it's theirs: free the number.
+    await auth.updateUser(holder.uid, { phoneNumber: null });
+  }
+  await auth.updateUser(uid, { phoneNumber: e164 });
+}
+
+/** Removes an account whose owner never finished signing up. Leaves any account with a name or a phone number alone. */
+export async function removeIfEmpty(uid: string) {
+  const auth = adminAuth();
+  if ((await auth.getUser(uid)).phoneNumber || (await isNamed(uid))) return false;
+  await adminDb().collection("users").doc(uid).delete();
+  await auth.deleteUser(uid);
+  return true;
 }

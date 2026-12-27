@@ -17,7 +17,7 @@ npm run dev
 ```
 
 Open http://localhost:3000. A new visitor goes through sign up with phone or Google (any 6-digit
-code works until SMS/WhatsApp is connected), sets their name, and lands on the rider home screen.
+code works in demo mode, where Google is hidden), sets their name, and lands on the rider home screen.
 
 - **Become a driver:** Account → *Drive or ride with Maza-Maza* → sign up. Approve the
   application at `/admin/drivers`, then switch to driver mode from the Account tab.
@@ -49,7 +49,7 @@ from `src/lib/reminders.ts`, and reach the phone through the browser's notificat
 | --- | --- |
 | Landing | `/` |
 | Sign up | `/signup` (phone or Google) → `/signup/phone` → `/signup/verify` → `/welcome` (name) → `/welcome/role` (passenger or driver) → `/welcome/verify` (+ `/camera` selfie) → `/welcome/location` → `/welcome/notifications` → `/welcome/pay` (passengers) · drivers then go to `/driver/signup` |
-| Log in | `/login` (phone or Google) → `/login/phone` → `/login/verify` · Google users add a number at `/add-phone` |
+| Log in | `/login` (phone, Google or password) → `/login/phone` → `/login/verify` (Google is offered here too) · new Google users add a number at `/welcome` |
 | Rider | `/ride` · `/ride/search` · `/ride/offer` · `/ride/request/[id]` · `/ride/trip/[id]` (+ `/chat`) · `/activity` (+ `/[id]`) · `/account` (+ `/profile`, `/places`, `/safety`) · `/notifications` · `/help` · `/ride/airport` (book around a flight) |
 | Driver | `/driver/signup` · `/driver` offers · `/driver/trip/[id]` (+ `/chat`) · `/driver/ticket` · `/driver/wallet` · `/driver/earnings` · `/driver/account` (+ `/payout`, `/profile`) · `/driver/notifications` · `/driver/help` |
 | Admin | `/admin` · `/admin/drivers` (+ `/[id]`) · `/admin/customers` · `/admin/trips` · `/admin/tickets` · `/admin/reports` · `/admin/settings` |
@@ -80,4 +80,4 @@ from `src/lib/reminders.ts`, and reach the phone through the browser's notificat
    driver's GPS every few seconds, so riders, receivers and family see the real vehicle move.
 4. Paystack checkout and webhooks for wallet top-ups; resolve bank accounts on the payout page.
 5. Google Places Autocomplete in `/ride/search`; Google Routes (or Mapbox) with live traffic instead of the OSRM demo.
-6. Phone login with WhatsApp/SMS codes (e.g. Termii), Google sign-in (OAuth), and admin-only access to `/admin`.
+6. Phone login with SMS codes, Google sign-in, and admin-only access to `/admin`.

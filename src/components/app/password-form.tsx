@@ -41,7 +41,7 @@ export function PasswordForm({ audience, profileHref }: { audience: Side; profil
   const mismatch = again.length > 0 && again !== next;
   const ok = next.length >= MIN_PASSWORD && again === next && (!stored || current.length > 0);
 
-  /** Cloud mode: Firebase holds the password, linked to this phone account (lib/firebase/auth.ts). */
+  /** Cloud mode: Firebase holds the password, linked to this account (lib/firebase/auth.ts). */
   const cloud = async (work: (auth: typeof import("@/lib/firebase/auth")) => Promise<void>, done: string) => {
     try {
       await work(await import("@/lib/firebase/auth"));
@@ -91,7 +91,7 @@ export function PasswordForm({ audience, profileHref }: { audience: Side; profil
       return cloud(async (auth) => {
         await auth.removePassword(current);
         setPassword(null);
-      }, "Password removed. You'll log in with a code to your phone.");
+      }, "Password removed.");
     }
     try {
       if (!(await checkPassword(current, stored))) {
@@ -100,7 +100,7 @@ export function PasswordForm({ audience, profileHref }: { audience: Side; profil
       }
       setPassword(null);
       setCurrent("");
-      toast(audience, "Password removed. You'll log in with a code to your phone.");
+      toast(audience, "Password removed.");
     } finally {
       setBusy(false);
     }
@@ -115,7 +115,7 @@ export function PasswordForm({ audience, profileHref }: { audience: Side; profil
       }}
     >
       <p className="text-[0.9rem] text-muted">
-        {stored ? "You can log in with a code to your phone, or with " : "Optional. You can always log in with a code to your phone. A password lets you also log in with "}
+        {stored ? "You can also log in with " : "Optional. A password lets you also log in with "}
         <b className="text-ink">{email}</b>.
       </p>
       {/* Lets password managers save the password against the email used to log in. */}

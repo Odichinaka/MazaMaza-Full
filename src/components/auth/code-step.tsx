@@ -8,6 +8,7 @@ import { useStore } from "@/lib/store";
 import { toast } from "@/lib/toasts";
 import { AuthStep, DEV_CODE_KEY, PHONE_KEY, PillButton, readSession, removeSession, writeSession } from "./auth-parts";
 import { FLOWS, pathAfterSignIn, type AuthIntent } from "./flows";
+import { GOOGLE_ON, GoogleIcon, useGoogle } from "./google";
 
 const LENGTH = 6;
 
@@ -17,7 +18,6 @@ export function CodeStep({ intent }: { intent: AuthIntent }) {
   const [phone] = useState(() => readSession(PHONE_KEY));
   const [code, setCode] = useState<string[]>(Array(LENGTH).fill(""));
   const [sentAt, setSentAt] = useState(() => Date.now());
-  const [viaSms, setViaSms] = useState(CLOUD);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState("");
   const [devCode, setDevCode] = useState(() => (CLOUD ? readSession(DEV_CODE_KEY) : ""));
@@ -26,6 +26,7 @@ export function CodeStep({ intent }: { intent: AuthIntent }) {
   const wait = Math.max(0, 30 - Math.floor((now - sentAt) / 1000));
   const value = code.join("");
   const flow = FLOWS[intent];
+  const google = useGoogle(intent);
 
   useEffect(() => {
     if (!phone) router.replace(flow.phone);
@@ -66,11 +67,10 @@ export function CodeStep({ intent }: { intent: AuthIntent }) {
     }
   };
 
-  const resend = async (sms: boolean) => {
+  const resend = async () => {
     if (!CLOUD) {
-      setViaSms(sms);
       setSentAt(Date.now());
-      toast("customer", sms ? "New code sent by SMS." : "New code sent on WhatsApp.");
+      toast("customer", "New code sent by SMS.");
       return;
     }
     setError("");
@@ -98,7 +98,7 @@ export function CodeStep({ intent }: { intent: AuthIntent }) {
     >
       <div className="grid gap-1.5 text-muted">
         <p className="text-[1.02rem] leading-snug">
-          We sent a {LENGTH}-digit code to your {viaSms ? "phone by SMS" : "WhatsApp"} at <b className="tabular text-ink">{phone}</b>.
+          We sent a {LENGTH}-digit code by SMS to <b className="tabular whitespace-nowrap text-ink">{phone}</b>.
         </p>
         {CLOUD && SMS_PROVIDER === "bulksms" && SMS_SENDER_NAME && !devCode && (
           <p className="text-[0.9rem] leading-snug">
@@ -166,24 +166,33 @@ export function CodeStep({ intent }: { intent: AuthIntent }) {
           <p className="text-muted">
             Resend code in <span className="tabular font-semibold text-ink">0:{String(wait).padStart(2, "0")}</span>
           </p>
-        ) : CLOUD ? (
-          <button type="button" className="justify-self-start font-semibold text-brand" onClick={() => void resend(true)}>
+        ) : (
+          <button type="button" className="justify-self-start font-semibold text-brand" onClick={() => void resend()}>
             Send a new code
           </button>
-        ) : (
-          <div className="flex flex-wrap gap-x-5 gap-y-2">
-            <button type="button" className="font-semibold text-brand" onClick={() => void resend(false)}>
-              Resend on WhatsApp
-            </button>
-            <button type="button" className="font-semibold text-brand" onClick={() => void resend(true)}>
-              Get code by SMS
-            </button>
-          </div>
         )}
         <button type="button" onClick={() => router.push(flow.phone)} className="justify-self-start font-semibold text-muted">
           Wrong number? Change it
         </button>
       </div>
+      {GOOGLE_ON && (
+        <div className="grid gap-3 border-t border-line pt-5">
+          <p className="text-[0.95rem] text-muted">Code not coming?</p>
+          <button
+            type="button"
+            disabled={google.busy || checking}
+            onClick={() => void google.start()}
+            className="flex min-h-13 items-center justify-center gap-3 rounded-full border-[1.5px] border-line bg-surface px-4 font-semibold transition-colors enabled:hover:border-ink disabled:opacity-60"
+          >
+            <GoogleIcon /> {google.busy ? "Opening Google…" : "Continue with Google"}
+          </button>
+          {google.error && (
+            <p role="alert" className="text-[0.9rem] font-semibold text-danger">
+              {google.error}
+            </p>
+          )}
+        </div>
+      )}
       {/* For "Send a new code": Firebase's invisible "not a robot" check attaches here. */}
       {CLOUD && SMS_PROVIDER === "firebase" && <div id={RECAPTCHA_ID} />}
     </AuthStep>

@@ -149,7 +149,7 @@ interface Actions {
   setPassword: (p: PasswordHash | null) => void;
   markFaceVerified: () => void;
   signOut: () => void;
-  setProfile: (p: { name: string; email?: string }) => void;
+  setProfile: (p: { name: string; email?: string; phone?: string }) => void;
   addPlace: (p: Place) => void;
   setLocationAsked: () => void;
   // customer
@@ -442,8 +442,8 @@ export const useStore = create<Store>()(
 
         markFaceVerified: () => set((s) => ({ customer: { ...s.customer, faceVerifiedAt: Date.now() } })),
         signOut: () => set((s) => ({ signedIn: false, driver: { ...s.driver, online: false } })),
-        setProfile: ({ name, email }) =>
-          set((s) => ({ customer: { ...s.customer, email: email ?? s.customer.email, profile: { ...s.customer.profile, name, short: shortName(name) } } })),
+        setProfile: ({ name, email, phone }) =>
+          set((s) => ({ customer: { ...s.customer, email: email ?? s.customer.email, phone: phone ?? s.customer.phone, profile: { ...s.customer.profile, name, short: shortName(name) } } })),
         setLocationAsked: () => set({ locationAsked: true }),
 
         setDraft: (patch) => set((s) => ({ customer: { ...s.customer, draft: { ...s.customer.draft, ...patch } } })),

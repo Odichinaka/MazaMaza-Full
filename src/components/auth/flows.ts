@@ -3,7 +3,7 @@
 import { takeNext } from "@/lib/next-path";
 import { toast } from "@/lib/toasts";
 
-/** Log in and sign up are separate journeys. Both start with a code sent to the phone. */
+/** Log in and sign up are separate journeys. Both start with a code sent to the phone, or with Google. */
 export type AuthIntent = "login" | "signup";
 
 export const FLOWS: Record<AuthIntent, { start: string; phone: string; verify: string }> = {
