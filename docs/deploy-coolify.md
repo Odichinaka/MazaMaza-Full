@@ -6,29 +6,23 @@ or `npx firebase deploy --only firestore,database --project live`.
 
 ## Before you start
 
-- `.env.coolify` (next to this repo's `package.json`, not in git) holds every production setting. Fill in its four
-  `TODO` lines: domain, Paystack live key, payment email, SOS phones.
-- Login codes: `.env.coolify` launches with `NEXT_PUBLIC_SMS_PROVIDER=firebase`, so Firebase sends them. Do the
-  Firebase steps below first, or nobody can log in.
+- `.env.coolify` (next to this repo's `package.json`, not in git) holds every production setting. Fill in its
+  `TODO` lines: domain, eBulkSMS login email and API key, Paystack live key, payment email, SOS phones.
+- Texts: login codes and SOS alerts go through eBulkSMS (step 0). Firebase isn't used for texts, so its phone sign-in
+  can stay off.
 
-## 0. Firebase login texts (console.firebase.google.com → project maza-maza-fcb89 → Authentication)
+## 0. Texts (eBulkSMS)
 
-1. **Sign-in method → Add new provider → Phone → Enable → Save.**
-2. **Billing:** Firebase only sends real texts on the pay-as-you-go **Blaze** plan. If it asks, upgrade (bottom-left
-   of the console, **Upgrade**) and set a budget alert. You pay per text sent; check the current price for Nigeria on
-   Firebase's pricing page.
-3. **Settings → SMS region policy → Allow → Nigeria** only, then **Save.** Texts to any other country are refused,
-   which stops people running up your bill with foreign numbers.
-4. **Settings → Authorized domains → Add domain:** your site's domain (without `https://`). `localhost` is already
-   there for testing.
-5. Optional, for testing without real texts: **Sign-in method → Phone → Phone numbers for testing**, add a made-up
-   number such as `+234 801 000 0001` with code `123456`. It never sends a text and always accepts that code.
+1. The account must be verified by eBulkSMS, or it answers `ACCOUNT_NOT_VERIFIED`. The sender name needs no approval:
+   texts arrive under one of eBulkSMS's own names.
+2. Set `EBULKSMS_USERNAME` (the login email) and `EBULKSMS_API_KEY` (from https://www.ebulksms.com/users/api).
+3. Send one real text with those settings: `node scripts/test-sms.mjs 08012345678`.
+4. **Keep units topped up.** A short text to MTN took 4 units (24 Dec 2026). With none left, login codes and SOS texts
+   both stop. Turn on the low-units alert in the eBulkSMS profile.
 
-The app also waits 30 seconds between codes, and Firebase adds its own invisible "not a robot" check and limits.
+The app limits codes to one every 30 seconds and 5 an hour per number, and 20 an hour per network.
 
-**Switching to BulkSMSNigeria later** (once it approves MazaMaza for OTP and the SMS wallet has money): in Coolify set
-`NEXT_PUBLIC_SMS_PROVIDER=bulksms` (a Build Variable) and redeploy. People keep the same accounts: one account per
-phone number, whichever service texted the code.
+With the two eBulkSMS lines empty, texts go through BulkSMSNigeria instead, which needs an approved sender ID.
 
 ## 1. The web app
 

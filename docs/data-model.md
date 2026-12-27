@@ -11,13 +11,13 @@ The screens use the same zustand store (`src/lib/store.ts`) in both modes. In cl
 
 `NEXT_PUBLIC_SMS_PROVIDER` (a build setting) picks who texts the code.
 
-**`firebase`:** Firebase Authentication does it all in the browser: `signInWithPhoneNumber` with an invisible
+**`firebase`** (not used on the live site): Firebase Authentication does it all in the browser: `signInWithPhoneNumber` with an invisible
 reCAPTCHA, then `confirm(code)`. Needs the Phone provider, an SMS region policy and the site's domain in Authorized
-domains (docs/deploy-coolify.md). `/api/auth/send-code` is shut in this mode.
+domains. `/api/auth/send-code` is shut in this mode.
 
-**`bulksms` (default):**
+**`bulksms`** (default, and what the live site uses):
 
-1. `POST /api/auth/send-code` texts a 6-digit code through BulkSMSNigeria (`src/lib/server/sms.ts`, OTP route). Only an HMAC of the code is stored, in `otp/{2348030000000}`.
+1. `POST /api/auth/send-code` texts a 6-digit code (`src/lib/server/sms.ts`): through eBulkSMS when `EBULKSMS_USERNAME` and `EBULKSMS_API_KEY` are set, otherwise BulkSMSNigeria's OTP route. Only an HMAC of the code is stored, in `otp/{2348030000000}`.
 2. `POST /api/auth/verify-code` checks it, finds or creates the Firebase user for that phone and returns a custom token.
 3. The browser signs in with `signInWithCustomToken`. Firebase Auth holds the session from then on, and the ID token guards Firestore and the API.
 

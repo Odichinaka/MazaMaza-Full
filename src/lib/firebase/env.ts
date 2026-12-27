@@ -24,9 +24,13 @@ export const PER_TAB = EMULATORS || process.env.NEXT_PUBLIC_PER_TAB_LOGIN === "1
 
 /**
  * Who texts login codes: "firebase" (Firebase Authentication's own SMS) or "bulksms" (our server, through
- * BulkSMSNigeria). A build setting: change it and redeploy. See lib/firebase/auth.ts.
+ * eBulkSMS or BulkSMSNigeria). A build setting: change it and redeploy. See lib/firebase/auth.ts.
  */
 export const SMS_PROVIDER: "firebase" | "bulksms" = process.env.NEXT_PUBLIC_SMS_PROVIDER === "firebase" ? "firebase" : "bulksms";
+/**
+ * The name login texts arrive under when it isn't Maza-Maza, so the code screen can mention it. Empty: no mention.
+ */
+export const SMS_SENDER_NAME = process.env.NEXT_PUBLIC_SMS_SENDER_NAME?.trim() ?? "";
 /** Where Firebase's invisible reCAPTCHA (its check that a person, not a bot, asked for the code) mounts. */
 export const RECAPTCHA_ID = "recaptcha-box";
 

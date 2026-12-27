@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useNow } from "@/hooks/use-now";
-import { CLOUD, RECAPTCHA_ID, SMS_PROVIDER } from "@/lib/firebase/env";
+import { CLOUD, RECAPTCHA_ID, SMS_PROVIDER, SMS_SENDER_NAME } from "@/lib/firebase/env";
 import { useStore } from "@/lib/store";
 import { toast } from "@/lib/toasts";
 import { AuthStep, DEV_CODE_KEY, PHONE_KEY, PillButton, readSession, removeSession, writeSession } from "./auth-parts";
@@ -96,9 +96,16 @@ export function CodeStep({ intent }: { intent: AuthIntent }) {
         </PillButton>
       }
     >
-      <p className="text-[1.02rem] leading-snug text-muted">
-        We sent a {LENGTH}-digit code to your {viaSms ? "phone by SMS" : "WhatsApp"} at <b className="tabular text-ink">{phone}</b>.
-      </p>
+      <div className="grid gap-1.5 text-muted">
+        <p className="text-[1.02rem] leading-snug">
+          We sent a {LENGTH}-digit code to your {viaSms ? "phone by SMS" : "WhatsApp"} at <b className="tabular text-ink">{phone}</b>.
+        </p>
+        {CLOUD && SMS_PROVIDER === "bulksms" && SMS_SENDER_NAME && !devCode && (
+          <p className="text-[0.9rem] leading-snug">
+            It may come from <b className="font-semibold text-ink">{SMS_SENDER_NAME}</b>, the service that sends our codes.
+          </p>
+        )}
+      </div>
       {devCode && (
         <p className="rounded-xl bg-brand-soft px-3 py-2 text-[0.88rem]">
           Test mode, no text sent. Your code is <b className="tabular">{devCode}</b>.

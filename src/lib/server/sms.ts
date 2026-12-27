@@ -1,5 +1,7 @@
-// Text messages through BulkSMSNigeria (API v2). With no BULKSMSNIGERIA_API_TOKEN (local development), nothing
-// is sent: the caller gets the message back to show on screen. Production refuses to run without a token.
+// Texts sent by our server: SOS alerts, and login codes when NEXT_PUBLIC_SMS_PROVIDER=bulksms.
+// They go through eBulkSMS (./ebulksms.ts) when EBULKSMS_USERNAME and EBULKSMS_API_KEY are set, otherwise through
+// BulkSMSNigeria (API v2). With no BULKSMSNIGERIA_API_TOKEN (local development), nothing
+// is sent: the caller gets the message back to show on screen. Production refuses to run without either.
 //
 //   POST https://www.bulksmsnigeria.com/api/v2/sms   Authorization: Bearer <token>
 //   { from, to: "2348030000000", body, gateway, append_sender }
@@ -9,6 +11,7 @@
 // Login codes must go on the corporate/OTP route ("otp"); the default "direct-refund" route rejects them
 // (BSNG-2013). BULKSMSNIGERIA_SANDBOX=1 uses their sandbox: same token, no real text, no charge.
 
+import { EBULK_PROBLEMS, ebulkAccount, sendEbulk, type EbulkAccount } from "./ebulksms";
 import { HttpError } from "./firebase-admin";
 
 const LIVE_URL = "https://www.bulksmsnigeria.com/api/v2";
@@ -19,9 +22,11 @@ const emulated = () => !!process.env.FIRESTORE_EMULATOR_HOST || process.env.NEXT
 export function smsConfig() {
   const token = process.env.BULKSMSNIGERIA_API_TOKEN?.trim() ?? "";
   const production = process.env.NODE_ENV === "production" && !emulated();
-  if (production && !token) throw new HttpError(503, "Text messages aren't set up yet (BULKSMSNIGERIA_API_TOKEN is missing).");
+  const ebulk = ebulkAccount(process.env);
+  if (production && !token && !ebulk) throw new HttpError(503, "Text messages aren't set up yet (no eBulkSMS or BulkSMSNigeria key).");
   const sandbox = process.env.BULKSMSNIGERIA_SANDBOX === "1";
   return {
+    ebulk,
     token,
     production,
     sandbox,
@@ -55,9 +60,25 @@ const PROBLEMS: Record<string, string> = {
   "BSNG-3006": "BulkSMSNigeria's gateway is down",
 };
 
-/** Sends one text. `to` is 13 digits starting 234. */
+async function sendThroughEbulk(account: EbulkAccount, to: string, body: string): Promise<SmsResult> {
+  const numbers = to.split(",");
+  const result = await sendEbulk(account, numbers, body).catch((err) => {
+    console.error("eBulkSMS unreachable:", err instanceof Error ? err.message : err);
+    throw new HttpError(502, "We couldn't text your code just now. Try again in a minute.");
+  });
+  if (result.status !== "SUCCESS") {
+    console.error(`eBulkSMS send failed (${result.status}): ${EBULK_PROBLEMS[result.status] ?? "no reason given"}`);
+    if (result.status === "INVALID_RECIPIENT") throw new HttpError(400, "We can't text that number. Check it and try again.");
+    throw new HttpError(502, "We couldn't text your code just now. Try again in a minute.");
+  }
+  if (result.sent < numbers.length) console.warn(`eBulkSMS accepted ${result.sent} of ${numbers.length} numbers.`);
+  return { sent: true };
+}
+
+/** Sends one text. `to` is 13 digits starting 234, or several of them separated by commas. */
 export async function sendSms(to: string, body: string): Promise<SmsResult> {
-  const { token, baseUrl, sender, gateway, sandbox } = smsConfig();
+  const { ebulk, token, baseUrl, sender, gateway, sandbox } = smsConfig();
+  if (ebulk) return sendThroughEbulk(ebulk, to, body);
   if (!token) {
     console.log(`[sms simulator] to ${to}: ${body}`);
     return { sent: false, simulated: body };
@@ -102,7 +123,7 @@ export async function sendSms(to: string, body: string): Promise<SmsResult> {
 }
 
 /**
- * The account balance in naira, for an admin health check. The live API answers
+ * The BulkSMSNigeria balance in naira, for an admin health check. The live API answers
  * { data: { status: "success" }, balance: { total_balance, sms_wallet, … } }, unlike its docs.
  */
 export async function smsBalance() {
