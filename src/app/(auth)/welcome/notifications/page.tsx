@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { RequireAccount } from "@/components/app/require-account";
 import { PillButton } from "@/components/auth/auth-parts";
 import { NotifyArt } from "@/components/auth/illustrations";
@@ -9,9 +9,12 @@ import { chosenRole, nextWelcomeStep } from "@/components/auth/onboarding";
 import { WelcomeScreen } from "@/components/auth/welcome-screen";
 import { CLOUD } from "@/lib/firebase/env";
 
+const noUpdates = () => () => {};
+
 function NotificationsStep() {
   const router = useRouter();
-  const [role] = useState(chosenRole);
+  // Read again whenever the page shows: they may have gone back and picked another role since.
+  const role = useSyncExternalStore(noUpdates, chosenRole, () => "passenger" as const);
   const [asking, setAsking] = useState(false);
   const next = () => router.push(nextWelcomeStep("notifications"));
 
@@ -28,11 +31,11 @@ function NotificationsStep() {
   return (
     <WelcomeScreen
       centered
-      title={role === "driver" ? "Hear about every offer" : "Don't miss an offer"}
+      title={role === "passenger" ? "Don't miss an offer" : "Hear about every offer"}
       subtitle={
-        role === "driver"
-          ? "We'll let you know when customers near you name a price, and when they accept yours."
-          : "We'll let you know when drivers reply, when your ride arrives and when it's time to pay."
+        role === "passenger"
+          ? "We'll let you know when drivers reply, when your ride arrives and when it's time to pay."
+          : "We'll let you know when customers near you name a price, and when they accept yours."
       }
       art={<NotifyArt />}
     >

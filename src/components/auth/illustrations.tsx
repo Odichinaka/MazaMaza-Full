@@ -7,10 +7,10 @@ const W = "#ffffff";
 const line = { fill: "none", stroke: K, strokeWidth: 3.5, strokeLinecap: "round", strokeLinejoin: "round" } as const;
 const outlined = { stroke: K, strokeWidth: 3.5, strokeLinejoin: "round" } as const;
 
-/** A passenger giving a thumbs-up next to a smiling driver at the wheel. */
+/** A passenger giving a thumbs-up, a smiling driver at the wheel, and a dispatch rider with a parcel box. */
 export function RideTogetherArt() {
   return (
-    <svg viewBox="0 0 300 240" className="h-auto w-full max-w-[320px]" aria-hidden>
+    <svg viewBox="20 24 428 216" className="h-auto w-full max-w-[400px]" aria-hidden>
       <path d="M26 94 L132 52 L160 150 L56 188 Z" fill={L} />
       <path d="M140 70 L264 40 L288 150 L168 178 Z" fill={L} />
       <path d="M96 152 L252 128 L274 222 L112 234 Z" fill={L} />
@@ -44,6 +44,23 @@ export function RideTogetherArt() {
       <path d="M242 132 L184 198" stroke={K} strokeWidth={8} strokeLinecap="round" />
       <path d="M182 228 C194 178 266 166 290 210" fill="none" stroke={K} strokeWidth={11} strokeLinecap="round" />
       <ellipse cx="230" cy="188" rx="12" ry="9" fill={W} {...outlined} />
+
+      {/* Dispatch rider */}
+      <path d="M306 66 L424 40 L442 158 L322 200 Z" fill={L} />
+      <rect x="386" y="104" width="50" height="58" rx="7" fill={W} {...outlined} />
+      <path d="M386 122 H436 M411 104 V122" {...line} />
+      <path d="M318 198 C318 152 334 128 362 124 C392 128 408 152 410 198" fill={W} {...outlined} />
+      <path d="M355 110 L354 126 M369 110 L370 126" {...line} />
+      <ellipse cx="362" cy="92" rx="18" ry="21" fill={W} {...outlined} />
+      <path d="M336 94 C331 60 348 46 363 46 C380 46 393 60 388 94 L380 94 C380 84 373 79 362 79 C351 79 344 84 344 94 Z" fill={K} />
+      <path d="M343 70 C353 63 372 63 382 70" fill="none" stroke={L} strokeWidth={4} strokeLinecap="round" />
+      <circle cx="355" cy="92" r="2" fill={K} />
+      <circle cx="369" cy="92" r="2" fill={K} />
+      <path d="M355 101 Q362 107 369 101" {...line} strokeWidth={2.6} />
+      <path d="M352 126 L362 139 L372 126" {...line} />
+      <path d="M337 142 V196 M388 142 V196" stroke={K} strokeWidth={7} strokeLinecap="round" />
+      <path d="M330 212 C342 226 382 226 394 212" fill="none" stroke={K} strokeWidth={7} strokeLinecap="round" />
+      <path d="M312 210 H332 M392 210 H412" stroke={K} strokeWidth={11} strokeLinecap="round" />
     </svg>
   );
 }

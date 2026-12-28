@@ -3,7 +3,9 @@
 import { Bike, Car, CircleCheck, Upload } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
+import { readSession, removeSession } from "@/components/auth/auth-parts";
+import { VEHICLE_KEY } from "@/components/auth/onboarding";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/controls";
 import { Logo } from "@/components/ui/display";
@@ -49,6 +51,14 @@ export default function DriverSignup() {
     f.gName.trim().length >= 3 && phoneOk(f.gPhone) && f.gRel.trim().length >= 2,
     agree,
   ][step];
+
+  // Coming from "Are you a passenger, driver or rider?": start on what they picked. They can still change it here.
+  // Checked each time the page shows, not just once: Next keeps it alive if they go back and pick the other one.
+  useLayoutEffect(() => {
+    const picked = readSession(VEHICLE_KEY);
+    removeSession(VEHICLE_KEY);
+    if (picked === "car" || picked === "bike") queueMicrotask(() => setType(picked));
+  }, []);
 
   useEffect(() => {
     if (status === "pending" || status === "approved") router.replace("/driver");

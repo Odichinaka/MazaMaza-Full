@@ -106,7 +106,7 @@ function StatusGate() {
           Sign up to drive
         </ButtonLink>
         <ButtonLink href="/ride" variant="ghost">
-          Back to rider mode
+          Back to passenger mode
         </ButtonLink>
       </div>
     );
@@ -118,7 +118,7 @@ function StatusGate() {
         <p className="rounded-xl bg-lost-bg p-3 text-lost">{app?.note ?? "One of your documents couldn't be verified."}</p>
         <ButtonLink href="/driver/signup">Update and send again</ButtonLink>
         <ButtonLink href="/ride" variant="ghost">
-          Back to rider mode
+          Back to passenger mode
         </ButtonLink>
       </div>
     );
@@ -147,7 +147,7 @@ function StatusGate() {
           Add your bank account
         </ButtonLink>
         <ButtonLink href="/ride" variant="ghost">
-          Back to rider mode
+          Back to passenger mode
         </ButtonLink>
       </div>
     </div>

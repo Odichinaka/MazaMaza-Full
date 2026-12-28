@@ -15,10 +15,25 @@ export default function RolePage() {
   };
   return (
     <RequireAccount>
-      <WelcomeScreen centered back="/welcome" title="Are you a passenger or a driver?" subtitle="You can switch any time in Account." art={<RideTogetherArt />}>
+      <WelcomeScreen
+        centered
+        back="/welcome"
+        title="Are you a passenger, driver or rider?"
+        subtitle={
+          <>
+            Riders deliver parcels by motorbike.
+            <br />
+            You can switch any time in Account.
+          </>
+        }
+        art={<RideTogetherArt />}
+      >
         <PillButton onClick={() => pick("passenger")}>Passenger</PillButton>
         <PillButton tone="soft" onClick={() => pick("driver")}>
           Driver
+        </PillButton>
+        <PillButton tone="soft" onClick={() => pick("rider")}>
+          Rider
         </PillButton>
       </WelcomeScreen>
     </RequireAccount>

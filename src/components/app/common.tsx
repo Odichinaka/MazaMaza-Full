@@ -51,7 +51,7 @@ export function ModeSwitchCard({ current }: { current: Side }) {
           <MapPin size={22} aria-hidden />
         </span>
         <span className="min-w-0 flex-1">
-          <b className="block">Switch to rider mode</b>
+          <b className="block">Switch to passenger mode</b>
           <small className="text-[0.84rem] text-on-hero-muted">Book rides and deliveries for yourself</small>
         </span>
         <ChevronRight size={20} aria-hidden />

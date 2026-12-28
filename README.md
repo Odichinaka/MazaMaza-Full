@@ -21,7 +21,7 @@ code works in demo mode, where Google is hidden), sets their name, and lands on 
 
 - **Become a driver:** Account → *Drive or ride with Maza-Maza* → sign up. Approve the
   application at `/admin/drivers`, then switch to driver mode from the Account tab.
-- **Switch back:** Driver Account → *Switch to rider mode*.
+- **Switch back:** Driver Account → *Switch to passenger mode*.
 - **Admin:** `/admin` (any logged-in account for now). Fare rates and the fuel price are in Admin → Settings.
 
 **Testing on a phone:** browsers only share location and the camera on secure pages, so plain
@@ -48,7 +48,7 @@ from `src/lib/reminders.ts`, and reach the phone through the browser's notificat
 | Area | Routes |
 | --- | --- |
 | Landing | `/` |
-| Sign up | `/signup` (phone or Google) → `/signup/phone` → `/signup/verify` → `/welcome` (name) → `/welcome/role` (passenger or driver) → `/welcome/verify` (+ `/camera` selfie) → `/welcome/location` → `/welcome/notifications` → `/welcome/pay` (passengers) · drivers then go to `/driver/signup` |
+| Sign up | `/signup` (phone or Google) → `/signup/phone` → `/signup/verify` → `/welcome` (name) → `/welcome/role` (passenger, driver or rider) → `/welcome/verify` (+ `/camera` selfie) → `/welcome/location` → `/welcome/notifications` → `/welcome/pay` (passengers) · drivers and riders then go to `/driver/signup` (riders start on the bike) |
 | Log in | `/login` (phone, Google or password) → `/login/phone` → `/login/verify` (Google is offered here too) · new Google users add a number at `/welcome` |
 | Rider | `/ride` · `/ride/search` · `/ride/offer` · `/ride/request/[id]` · `/ride/trip/[id]` (+ `/chat`) · `/activity` (+ `/[id]`) · `/account` (+ `/profile`, `/places`, `/safety`) · `/notifications` · `/help` · `/ride/airport` (book around a flight) |
 | Driver | `/driver/signup` · `/driver` offers · `/driver/trip/[id]` (+ `/chat`) · `/driver/ticket` · `/driver/wallet` · `/driver/earnings` · `/driver/account` (+ `/payout`, `/profile`) · `/driver/notifications` · `/driver/help` |

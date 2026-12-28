@@ -14,7 +14,7 @@ export default function VerifyIntroPage() {
       <WelcomeScreen
         onClose={() => router.push(nextWelcomeStep("verify"))}
         title="We need to verify it's you"
-        subtitle="To keep everyone safe, we check passengers and drivers with a quick selfie."
+        subtitle="To keep everyone safe, we check passengers, drivers and riders with a quick selfie."
         art={<FaceCheckArt />}
       >
         <PillButton onClick={() => router.push("/welcome/verify/camera")}>Continue</PillButton>
