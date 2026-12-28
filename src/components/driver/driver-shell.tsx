@@ -1,19 +1,19 @@
 "use client";
 
-import { ChartColumn, CircleCheck, Clock, List, Ticket, User, Wallet } from "lucide-react";
+import { ChartColumn, CircleCheck, Clock, List, Lock, Ticket, User, Wallet } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, type ReactNode } from "react";
 import { BellLink } from "@/components/app/common";
 import { BottomNav, TopNavLinks, type NavItem } from "@/components/app/layout-parts";
-import { ButtonLink } from "@/components/ui/button";
+import { Button, ButtonLink } from "@/components/ui/button";
 import { Toggle } from "@/components/ui/controls";
 import { Avatar, Logo } from "@/components/ui/display";
 import { Toaster } from "@/components/ui/toaster";
 import { useNow } from "@/hooks/use-now";
 import { VEHICLE_LABEL } from "@/lib/config";
 import { hoursMinutes, msLeftToday, naira } from "@/lib/format";
-import { activeDriverTrip, todayTicket, todaysDriverTrips, useStore } from "@/lib/store";
+import { activeDriverTrip, ticketPrice, todayTicket, todaysDriverTrips, useStore } from "@/lib/store";
 
 const NAV: NavItem[] = [
   { href: "/driver", label: "Offers", icon: List, match: (p) => p === "/driver" || p.startsWith("/driver/trip") },
@@ -97,6 +97,7 @@ export function DriverShell({ children }: { children: ReactNode }) {
 function StatusGate() {
   const s = useStore();
   const app = s.applications.find((a) => a.isMe);
+  const vehicle = app?.vehicleType ?? s.driver.profile.vehicle.type;
   if (s.driver.status === "none") {
     return (
       <div className="mx-auto grid max-w-md gap-3 px-4 py-10 text-center">
@@ -142,6 +143,20 @@ function StatusGate() {
           </li>
         ))}
       </ol>
+      <section aria-label="Day ticket" className="grid gap-2 rounded-[18px] border-[1.5px] border-dashed border-muted bg-surface-2 p-4">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="flex items-center gap-2 font-bold">
+            <Ticket size={20} aria-hidden /> Day ticket
+          </h2>
+          <span className="font-display text-[1.2rem] font-bold">
+            {naira(ticketPrice(s, vehicle))} <small className="font-sans text-[0.8rem] font-semibold text-muted">/ day</small>
+          </span>
+        </div>
+        <p className="text-[0.88rem] text-muted">Once you&apos;re approved, buy one here on the days you want to work. No commission: you keep every fare.</p>
+        <Button disabled>
+          <Lock size={16} aria-hidden /> Opens when you&apos;re approved
+        </Button>
+      </section>
       <div className="flex flex-wrap gap-2">
         <ButtonLink href="/driver/account/payout" variant="ghost">
           Add your bank account

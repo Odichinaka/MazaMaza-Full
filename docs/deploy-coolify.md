@@ -1,7 +1,6 @@
 # Deploying Maza-Maza on Coolify
 
-Two Coolify applications from this repo: the web app (Dockerfile at the root) and the route server
-(`deploy/osrm`). Firebase rules and indexes are already live; redeploy them with `npm run deploy:rules`
+One Coolify application from this repo: the web app (Dockerfile at the root). Firebase rules and indexes are already live; redeploy them with `npm run deploy:rules`
 or `npx firebase deploy --only firestore,database --project live`.
 
 ## Before you start
@@ -46,7 +45,13 @@ available and to use a phone number.
 | `node cron.mjs reconcile` | `*/5 * * * *` | Re-checks unfinished Paystack payments and credits wallets |
 | `node cron.mjs reminders` | `* * * * *` | Scheduled-trip reminders and "time to leave" alerts |
 
-## 3. The route server (road distances and trip times)
+## 3. Road routes (nothing to set up)
+
+The app works out road distances, times and the route line itself, from the roads packed in `data/roads`. Run
+`npm run roads` every few months to pick up new roads, then commit the file. It covers Port Harcourt and about 40 km
+around it.
+
+A separate OSRM server is optional, for example for a much bigger area:
 
 1. **New Resource → Application** → same repo, **base directory `/deploy/osrm`**, build pack Dockerfile, port **5000**.
    No domain needed: only the web app talks to it.
@@ -54,9 +59,7 @@ available and to use a phone number.
    of disk and about 2 GB of memory while it builds.
 3. Copy its internal address from Coolify (for example `http://<service-name>:5000`) into the web app's
    `ROUTING_URL`, and redeploy the web app. Both must be on the same Coolify network (the default).
-4. Rebuild it every month or two to pick up new roads.
-
-Until it's set up, the app still works, using straight-line distance estimates.
+4. Rebuild it every month or two to pick up new roads. If it stops answering, the app goes back to its own routes.
 
 ## 4. After the first deploy
 

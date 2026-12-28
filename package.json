@@ -11,6 +11,7 @@
     "dev:phone": "next dev --experimental-https -H 0.0.0.0 -p 3100",
     "dev:cloud": "node scripts/dev-cloud.mjs",
     "emulators": "firebase emulators:start --project demo-maza-maza --only auth,firestore,database --import=.firebase-data --export-on-exit=.firebase-data",
+    "roads": "node scripts/build-roads.mjs",
     "make-admin": "node scripts/make-admin.mjs",
     "deploy:rules": "node scripts/deploy-rules.mjs",
     "dev:test": "node scripts/dev-test.mjs"

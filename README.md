@@ -37,8 +37,9 @@ from `src/lib/reminders.ts`, and reach the phone through the browser's notificat
 **Maps, routes and fares** work without any keys:
 - Street maps are OpenStreetMap via [OpenFreeMap](https://openfreemap.org) tiles and MapLibre. Its web
   worker is copied to `public/maplibre/` after `npm install` (`scripts/copy-map-worker.mjs`).
-- Road distances and times come from the public [OSRM](https://project-osrm.org) demo server and are cached
-  on the device (`src/lib/routing.ts`). It's for light use only; the backend should use Google Routes or Mapbox.
+- Road distances, times and the route line are worked out by the app itself (`src/lib/server/roads.ts`) from
+  OpenStreetMap roads in `data/roads`, and cached on the device (`src/lib/routing.ts`). Run `npm run roads` every few
+  months to pick up new roads.
 - "Use my location" names your spot with [Photon](https://photon.komoot.io) (OpenStreetMap search).
 - The recommended fare is in `src/lib/pricing.ts`: base + fuel (km ÷ km/L × pump price) + upkeep per km +
   driver's time per minute in today's traffic, plus rush hour, late night, an airport fee and a minimum fare.
@@ -79,5 +80,5 @@ from `src/lib/reminders.ts`, and reach the phone through the browser's notificat
 3. Live offers, bids, chat and trip updates over WebSockets or SSE (replaces `sim.ts`), including each
    driver's GPS every few seconds, so riders, receivers and family see the real vehicle move.
 4. Paystack checkout and webhooks for wallet top-ups; resolve bank accounts on the payout page.
-5. Google Places Autocomplete in `/ride/search`; Google Routes (or Mapbox) with live traffic instead of the OSRM demo.
+5. Google Places Autocomplete in `/ride/search`; Google Routes (or Mapbox) if live traffic is needed.
 6. Phone login with SMS codes, Google sign-in, and admin-only access to `/admin`.

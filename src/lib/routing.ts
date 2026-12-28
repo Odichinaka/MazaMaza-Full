@@ -1,7 +1,7 @@
 "use client";
 
 // Road routes between places: real distance, empty-road time and the line to draw on the map.
-// They come from the app's own /api/route, which asks the self-hosted OSRM server (deploy/osrm), and are
+// They come from the app's own /api/route, which works them out from the area's roads (lib/server/roads), and are
 // cached on this device.
 // Until a route arrives, a straight-line estimate stands in, so prices and times never wait on the network.
 
@@ -73,9 +73,9 @@ export function knownRoute(a: Stop, b: Stop): Route {
   return estimate(a, b);
 }
 
-/** Keeps at most about 200 points so a few hundred routes fit comfortably in local storage. */
+/** Keeps at most about 400 points so a few hundred routes fit comfortably in local storage. */
 function thin(points: [number, number][]): [number, number][] {
-  const step = Math.max(1, Math.ceil(points.length / 200));
+  const step = Math.max(1, Math.ceil(points.length / 400));
   const kept = points.filter((_, i) => i % step === 0);
   if (kept[kept.length - 1] !== points[points.length - 1]) kept.push(points[points.length - 1]);
   return kept.map(([lng, lat]) => [Math.round(lng * 1e5) / 1e5, Math.round(lat * 1e5) / 1e5]);

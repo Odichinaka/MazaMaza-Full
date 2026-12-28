@@ -120,5 +120,5 @@ names the record (`POST /api/push/event`); the server reads it, checks the calle
 
 ## Routing
 
-`GET /api/route?from=lng,lat&to=lng,lat` forwards to the self-hosted OSRM server in `ROUTING_URL` (`deploy/osrm`). In
-development without it, the public OSRM demo server is used.
+`GET /api/route?from=lng,lat&to=lng,lat` works out the road route from `data/roads` (`src/lib/server/roads.ts`). If
+`ROUTING_URL` is set, that OSRM server (`deploy/osrm`) is asked first.
