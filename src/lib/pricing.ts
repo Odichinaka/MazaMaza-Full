@@ -1,10 +1,10 @@
 // Recommended fares and trip times. Customers still name their own price; this is the guide shown beside
-// the offer box (like other ride apps' "recommended fare"), and what bot drivers and customers bargain around.
+// the offer box (like other ride apps' "recommended fare").
 //
 // fare = base + fuel + upkeep + driver's time, plus a rush-hour or night share and any airport fee, never below the minimum.
 //   fuel   = km ÷ vehicle's km per litre × petrol price per litre
 //   upkeep = km × tyres, oil, repairs and wear per km
-//   time   = trip minutes in today's traffic × the driver's time per minute
+//   time   = trip minutes in the usual traffic at that hour × the driver's time per minute
 // Every rate lives in Admin → Settings so it can follow the pump price.
 
 import { RIDE_CLASSES } from "./ride-classes";
@@ -75,12 +75,13 @@ export type TrafficPeriod = "night" | "morning_rush" | "evening_rush" | "day" | 
  */
 const TRAFFIC: Record<TrafficPeriod, number> = { night: 1.2, morning_rush: 2.3, evening_rush: 2.5, day: 1.6, weekend: 1.4 };
 
+/** Said beside a drive time. It's the usual traffic for the hour: nobody measures today's. */
 export const TRAFFIC_LABEL: Record<TrafficPeriod, string> = {
-  night: "Quiet roads",
-  morning_rush: "Morning rush hour",
-  evening_rush: "Evening rush hour",
-  day: "Normal traffic",
-  weekend: "Weekend traffic",
+  night: "Usual at night",
+  morning_rush: "Usual in the morning rush",
+  evening_rush: "Usual in the evening rush",
+  day: "Usual in the day",
+  weekend: "Usual at weekends",
 };
 
 /** Nigeria is on West Africa Time, UTC+1, all year. */
@@ -111,15 +112,13 @@ export const vehicleFor = (mode: Mode): VehicleType => (mode === "ride" ? "car" 
 
 /** Trip time in the traffic of the moment. Dispatch bikes slip through traffic, so they're a quarter quicker. */
 export function estimateTrip(route: RouteSize, mode: Mode, at: number): TripEstimate {
-  const period = trafficPeriod(at);
-  const factor = TRAFFIC[period] * (mode === "send" ? 0.75 : 1);
-  return { km: route.km, minutes: Math.max(3, Math.round(route.freeFlowMin * factor)), period };
+  return { km: route.km, minutes: Math.max(3, legMinutes(route, mode, at)), period: trafficPeriod(at) };
 }
 
-/** How long a driver this far away takes to reach the pickup. */
-export function minutesAway(km: number, mode: Mode, at: number) {
-  return estimateTrip({ km, freeFlowMin: (km / 40) * 60 + 1 }, mode, at).minutes;
-}
+/** Minutes left on part of a trip, down to the last one. */
+export const legMinutes = (route: RouteSize, mode: Mode, at: number) =>
+  Math.max(1, Math.round(route.freeFlowMin * TRAFFIC[trafficPeriod(at)] * (mode === "send" ? 0.75 : 1)));
+
 
 /** Port Harcourt International Airport, Omagwa. */
 const AIRPORT = { lat: 5.0165, lng: 6.9518 };

@@ -3,7 +3,6 @@
 import { BellRing } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { CLOUD } from "@/lib/firebase/env";
 import { toast } from "@/lib/toasts";
 import type { Side } from "@/lib/types";
 
@@ -15,7 +14,7 @@ export function PushPrompt({ audience }: { audience: Side }) {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (!CLOUD || typeof window === "undefined") return;
+    if (typeof window === "undefined") return;
     const ios = /iPhone|iPad/.test(navigator.userAgent);
     const installed = window.matchMedia("(display-mode: standalone)").matches;
     let next: State = "hidden";

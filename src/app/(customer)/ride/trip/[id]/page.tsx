@@ -16,10 +16,9 @@ import { MapView } from "@/components/map/map-view";
 import { useNow } from "@/hooks/use-now";
 import { CUSTOMER_CANCEL_REASONS, RATING_TAGS } from "@/lib/config";
 import { place } from "@/lib/data/places";
-import { tripTimes } from "@/lib/eta";
+import { useTracking } from "@/hooks/use-tracking";
 import { capitalise, clock, dayLabel, firstName, naira } from "@/lib/format";
-import { vehiclePosition } from "@/lib/geo";
-import { knownRoute, useRoute } from "@/lib/routing";
+import { knownRoute } from "@/lib/routing";
 import { useStore } from "@/lib/store";
 import { toast } from "@/lib/toasts";
 import type { PayMethod, Trip } from "@/lib/types";
@@ -48,13 +47,9 @@ function LiveView({ trip }: { trip: Trip }) {
   const [report, setReport] = useState(false);
   const [sos, setSos] = useState(false);
   const [cancel, setCancel] = useState(false);
-  const a = place(trip.pickupId);
-  const b = place(trip.dropId);
+  const { a, b, times, vehicle, note } = useTracking(trip, now);
   const name = firstName(trip.driver.name);
   const send = trip.mode === "send";
-  const live = trip.driverSource === "me";
-  const route = useRoute(a, b);
-  const times = tripTimes(trip, route ?? knownRoute(a, b), now);
   const copy = {
     to_pickup: [
       `${name} is on the way`,
@@ -67,12 +62,13 @@ function LiveView({ trip }: { trip: Trip }) {
   const canCancel = trip.stage === "to_pickup" || trip.stage === "at_pickup";
 
   return (
-    <MapLayout map={<MapView pickup={a} drop={b} vehicle={vehiclePosition(trip.stage, trip.stageAt, now, a, b, live, route?.road ? route.path : undefined)} />}>
+    <MapLayout map={<MapView pickup={a} drop={b} vehicle={vehicle} />}>
       <Panel>
         <div className="grid gap-1">
           <h1 className="font-display text-[1.12rem] leading-tight font-bold tracking-tight">{copy[0]}</h1>
           <p className="text-[0.8rem] text-muted">{copy[1]}</p>
           {trip.stage !== "on_trip" && <p className="text-[0.8rem] font-semibold">{send ? "Delivered" : "At the drop-off"} about {clock(times.arriveAt)}</p>}
+          {note && <p className="text-[0.76rem] text-counter">{note}</p>}
           <div className="mt-2 grid grid-cols-3 gap-1" aria-hidden>
             {[0, 1, 2].map((i) => (
               <i key={i} className={`h-1 rounded ${i <= step ? "bg-brand" : "bg-line"}`} />
@@ -83,7 +79,7 @@ function LiveView({ trip }: { trip: Trip }) {
           <Avatar name={trip.driver.name} size="lg" />
           <div className="min-w-0 flex-1">
             <p className="flex flex-wrap items-center gap-2 font-bold">
-              {trip.driver.short} <Stars rating={trip.driver.rating} />
+              {trip.driver.short} <Stars of={trip.driver} />
             </p>
             <p className="text-[0.76rem] text-muted">{capitalise(trip.driver.vehicle.description)}</p>
           </div>
@@ -180,7 +176,9 @@ function PayView({ trip }: { trip: Trip }) {
           <p>
             {payout.accountName} · {payout.bank}
           </p>
-          <p className="text-[0.8rem] text-muted">Check the name matches before you send.</p>
+          <p className={`text-[0.8rem] ${payout.checkedAt ? "text-muted" : "font-semibold text-counter"}`}>
+            {payout.checkedAt ? "The bank confirmed this name. Check it matches before you send." : "This account hasn't been checked with the bank. Make sure your bank app shows this name before you send, or pay in cash."}
+          </p>
         </div>
       ) : (
         <p className="rounded-2xl bg-danfo-soft p-3.5 text-[0.9rem]">{name} hasn&apos;t added a bank account. Pay in cash, or ask for details in chat.</p>
@@ -194,7 +192,7 @@ function PayView({ trip }: { trip: Trip }) {
 
 function RateView({ trip }: { trip: Trip }) {
   const rate = useStore((s) => s.rateTrip);
-  const [stars, setStars] = useState(5);
+  const [stars, setStars] = useState(0);
   const [tags, setTags] = useState<string[]>([]);
   const [review, setReview] = useState("");
   const name = firstName(trip.driver.name);
@@ -203,7 +201,7 @@ function RateView({ trip }: { trip: Trip }) {
       <div className="grid justify-items-center gap-1.5 pt-4 text-center">
         <Avatar name={trip.driver.name} size="lg" />
         <h1 className="font-display text-[1.4rem] font-bold tracking-tight">How was {name}?</h1>
-        <p className="text-muted">Ratings help good drivers get more offers.</p>
+        <p className="text-muted">Tap the stars. They count towards the rating other passengers see.</p>
       </div>
       <div className="flex justify-center gap-1" role="group" aria-label="Rating">
         {[1, 2, 3, 4, 5].map((n) => (
@@ -230,7 +228,7 @@ function RateView({ trip }: { trip: Trip }) {
         />
         <small className="text-right font-normal text-muted">{review.length}/280</small>
       </label>
-      <Button size="lg" block onClick={() => rate(trip.id, stars, tags, review)}>
+      <Button size="lg" block disabled={!stars} onClick={() => rate(trip.id, stars, tags, review)}>
         Submit rating
       </Button>
       <button type="button" onClick={() => rate(trip.id, 0, [])} className="justify-self-center text-[0.86rem] font-bold text-muted">

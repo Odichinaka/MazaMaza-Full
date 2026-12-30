@@ -36,7 +36,7 @@ ENV NEXT_PUBLIC_FIREBASE_API_KEY=$NEXT_PUBLIC_FIREBASE_API_KEY \
     NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=$NEXT_PUBLIC_GOOGLE_MAPS_API_KEY \
     NEXT_PUBLIC_GOOGLE_MAP_ID=$NEXT_PUBLIC_GOOGLE_MAP_ID \
     NEXT_TELEMETRY_DISABLED=1
-RUN node scripts/copy-map-worker.mjs && npm run build
+RUN node scripts/copy-public-files.mjs && npm run build
 
 FROM node:24-alpine AS run
 WORKDIR /app

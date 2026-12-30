@@ -35,6 +35,13 @@ function emit(patch: Partial<LocationState>) {
   listeners.forEach((l) => l());
 }
 
+/**
+ * Stamped with the time it reached us: we only take readings under 10 seconds old, and some browsers give the time you
+ * last moved instead, which would make someone standing still look out of date.
+ */
+const gotPosition = (p: GeolocationPosition) =>
+  emit({ status: "on", fix: { lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy, at: Date.now() } });
+
 /** Starts following the device's position. Asks the browser the first time; safe to call again. */
 export function startWatching() {
   if (typeof window === "undefined" || watchId !== null) return;
@@ -42,14 +49,28 @@ export function startWatching() {
   if (!navigator.geolocation) return emit({ status: "unavailable" });
   emit({ status: state.fix ? "on" : "locating" });
   watchId = navigator.geolocation.watchPosition(
-    (p) => emit({ status: "on", fix: { lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy, at: p.timestamp } }),
+    gotPosition,
     (e) => {
+      // A gap in the signal isn't the end of it: once we've had a position, keep following.
+      if (e.code !== e.PERMISSION_DENIED && state.fix) return;
       emit({ status: e.code === e.PERMISSION_DENIED ? "denied" : "unavailable" });
       if (watchId !== null) navigator.geolocation.clearWatch(watchId);
       watchId = null;
     },
     { enableHighAccuracy: true, maximumAge: 10_000, timeout: 20_000 },
   );
+}
+
+/**
+ * Takes a fresh reading by following again from the start. Many devices only report when they move (and a one-off
+ * request waits for that too), so without this someone parked and waiting would look as if they'd gone. Also tries again
+ * after the phone couldn't find itself (indoors, say).
+ */
+export function checkPosition() {
+  if (watchId === null && state.status !== "unavailable") return;
+  if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+  watchId = null;
+  startWatching();
 }
 
 /** On later visits, picks up following again if the browser already allows it, without asking. */
@@ -68,7 +89,7 @@ const subscribe = (l: () => void) => {
   return () => listeners.delete(l);
 };
 
-/** Calls back with each new position, outside React. Returns a function that stops it. */
+/** Calls back with the position we have, then each new one, outside React. Returns a function that stops it. */
 export function onFix(cb: (f: Fix) => void) {
   let last: Fix | null = null;
   const l = () => {
@@ -78,7 +99,29 @@ export function onFix(cb: (f: Fix) => void) {
     }
   };
   listeners.add(l);
+  l();
   return () => void listeners.delete(l);
+}
+
+/** Like onFix, but at most once every `ms`. It always ends on the latest position, so someone who stops isn't left shown where they were. */
+export function onFixEvery(ms: number, cb: (f: Fix) => void) {
+  let last = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const send = () => {
+    timer = undefined;
+    last = Date.now();
+    if (state.fix) cb(state.fix);
+  };
+  const stop = onFix(() => {
+    if (timer) return;
+    const wait = last + ms - Date.now();
+    if (wait <= 0) send();
+    else timer = setTimeout(send, wait);
+  });
+  return () => {
+    stop();
+    clearTimeout(timer);
+  };
 }
 
 /** Live position and whether location is on, for components. */
@@ -90,27 +133,41 @@ export function useMyLocation() {
   );
 }
 
-/** A fresh position for a one-off "use my location", waiting up to 15 seconds for the first fix. */
-export function currentFix(timeoutMs = 15_000): Promise<Fix> {
+/** This phone's latest position, if it has shared one. */
+export const lastFix = () => state.fix;
+
+/**
+ * A fresh position. The first one a phone gives is often rough (the nearest mast, sometimes kilometres off) and sharpens
+ * over the next few seconds, so pass `within` (metres) to wait for that. When time runs out you get the best so far.
+ */
+export function currentFix({ timeoutMs = 15_000, within = Infinity }: { timeoutMs?: number; within?: number } = {}): Promise<Fix> {
   startWatching();
   return new Promise((resolve, reject) => {
-    if (state.fix && Date.now() - state.fix.at < 30_000) return resolve(state.fix);
+    let best: Fix | null = null;
+    const look = () => {
+      if (state.fix && Date.now() - state.fix.at < 30_000 && (!best || state.fix.accuracy <= best.accuracy)) best = state.fix;
+      return best && best.accuracy <= within ? best : null;
+    };
+    const sharp = look();
+    if (sharp) return resolve(sharp);
     const done = () => {
       listeners.delete(check);
       clearTimeout(timer);
     };
     const check = () => {
-      if (state.fix) {
+      const f = look();
+      if (f) {
         done();
-        resolve(state.fix);
-      } else if (state.status !== "locating") {
+        resolve(f);
+      } else if (state.status !== "locating" && state.status !== "on") {
         done();
         reject(new Error(state.status));
       }
     };
     const timer = setTimeout(() => {
       done();
-      reject(new Error("timeout"));
+      if (best) resolve(best);
+      else reject(new Error("timeout"));
     }, timeoutMs);
     listeners.add(check);
     check();
@@ -121,6 +178,8 @@ export function currentFix(timeoutMs = 15_000): Promise<Fix> {
 export const locationProblem = (reason: string) =>
   reason === "outside"
     ? `Maza-Maza works in ${CITY.name} for now. Search for a pickup in ${CITY.name} instead.`
+    : reason === "rough"
+    ? "Your phone only shared a rough area, not your exact spot. Turn on Precise Location for your browser, or search for your pickup."
     : reason === "insecure"
     ? "Your browser only shares location on secure (https) pages. Search for your pickup instead."
     : reason === "denied"
@@ -130,9 +189,17 @@ export const locationProblem = (reason: string) =>
 /** Maza-Maza covers one city for now (see lib/city.ts). */
 export const inServiceArea = (f: { lat: number; lng: number }) => straightKm(f, CITY.center) < CITY.radiusKm;
 
-/** Your exact position as a pickup place. Fails with "outside" beyond the city, or the reason location isn't available. */
+/** Positions this close (metres) are used straight away; the vaguest one we'd send a driver to. */
+export const SHARP_M = 60;
+export const USABLE_M = 250;
+
+/**
+ * Your exact position as a pickup place. Fails with "outside" beyond the city, "rough" when the phone only knows
+ * roughly where it is, or the reason location isn't available.
+ */
 export async function pickupHere(): Promise<Place> {
-  const f = await currentFix();
+  const f = await currentFix({ timeoutMs: 12_000, within: SHARP_M });
+  if (f.accuracy > USABLE_M) throw new Error("rough");
   if (!inServiceArea(f)) throw new Error("outside");
   return placeFromFix(f);
 }

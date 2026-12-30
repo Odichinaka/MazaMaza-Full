@@ -7,20 +7,18 @@ import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/controls";
 import { Sheet } from "@/components/ui/sheet";
 import type { LoginMethods } from "@/lib/firebase/auth";
-import { CLOUD } from "@/lib/firebase/env";
 import { toast } from "@/lib/toasts";
 import type { Side } from "@/lib/types";
 
 const message = (err: unknown) => (err instanceof Error ? err.message : "Something went wrong. Try again.");
 
-/** How this account can log in (phone, Google). Null until known, and always in demo mode. */
+/** How this account can log in (phone, Google). Null until known. */
 export function useLoginMethods() {
   const [methods, setMethods] = useState<LoginMethods | null>(null);
   const refresh = useCallback(async () => {
-    if (CLOUD) setMethods(await (await import("@/lib/firebase/auth")).loginMethods());
+    setMethods(await (await import("@/lib/firebase/auth")).loginMethods());
   }, []);
   useEffect(() => {
-    if (!CLOUD) return;
     void import("@/lib/firebase/auth").then((auth) => auth.loginMethods()).then(setMethods, () => {});
   }, []);
   return { methods, refresh };

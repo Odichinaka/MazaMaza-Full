@@ -129,7 +129,7 @@ export default function AirportPage() {
             </p>
             <p className="text-[0.86rem] opacity-80">
               {dir === "to"
-                ? `About ${minutesLabel(plan.driveMin)} to ${airport().name} in that hour's traffic, so you're there by ${clock(plan.beAtAirportBy ?? plan.arriveAt)}, ${international ? "three hours" : "an hour"} before take-off.`
+                ? `About ${minutesLabel(plan.driveMin)} to ${airport().name} in the usual traffic at that hour, so you're there by ${clock(plan.beAtAirportBy ?? plan.arriveAt)}, ${international ? "three hours" : "an hour"} before take-off.`
                 : `${international ? "45" : "25"} minutes after landing, for bags.${toId ? ` About ${minutesLabel(plan.driveMin)} to ${place(toId).name}.` : ""}`}
             </p>
             <p className="flex items-center gap-1.5 text-[0.8rem] opacity-75">

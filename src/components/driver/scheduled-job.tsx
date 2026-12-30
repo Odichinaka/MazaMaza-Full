@@ -7,7 +7,7 @@ import { CancelTripSheet } from "@/components/app/common";
 import { ChatButton } from "@/components/app/chat-view";
 import { MapLayout, Panel } from "@/components/app/layout-parts";
 import { Button } from "@/components/ui/button";
-import { Avatar, LockedFare, Stars } from "@/components/ui/display";
+import { Avatar, LockedFare } from "@/components/ui/display";
 import { MapView } from "@/components/map/map-view";
 import { useNow } from "@/hooks/use-now";
 import { DRIVER_CANCEL_REASONS } from "@/lib/config";
@@ -66,7 +66,7 @@ export function ScheduledJob({ trip }: { trip: Trip }) {
           <Avatar name={trip.customer.name} size="lg" />
           <div className="min-w-0 flex-1">
             <p className="flex flex-wrap items-center gap-2 font-bold">
-              {trip.customer.short} <Stars rating={trip.customer.rating} />
+              {trip.customer.short}
             </p>
             <p className="text-[0.76rem] text-muted">
               {trip.notes.length ? trip.notes.join(" · ") : "No note"} · pays by {trip.payMethod}

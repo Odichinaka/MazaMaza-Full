@@ -5,6 +5,7 @@
 
 import { useEffect, useState } from "react";
 import { registerPlace } from "../data/places";
+import { setSpot, type Spot } from "../spots";
 import type { LiveShare, Place, Trip } from "../types";
 import { decodeLiveShare, type LiveShareDoc } from "./model";
 
@@ -18,8 +19,10 @@ export function useSharedTrip(id: string | null) {
     const load = async () => {
       try {
         const res = await fetch(`/api/share/${encodeURIComponent(id)}`, { cache: "no-store" });
-        const data = (await res.json()) as { trip: Trip | null; places?: Place[] };
+        const data = (await res.json()) as { trip: Trip | null; places?: Place[]; spot?: Spot | null };
         data.places?.forEach((p) => p && registerPlace(p));
+        // No position this time (no signal): the last one stays, with its age.
+        if (data.trip && data.spot) setSpot(data.trip.driver.id, data.spot);
         if (alive) setTrip(data.trip);
         if (!data.trip || data.trip.stage === "completed" || data.trip.stage === "cancelled") return;
       } catch {

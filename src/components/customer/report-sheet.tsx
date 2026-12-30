@@ -48,7 +48,7 @@ export function ReportSheet({ open, onClose, tripId, audience = "customer" }: { 
         disabled={message.trim().length < 5}
         onClick={() => {
           report(kind, message.trim(), audience, tripId);
-          toast(audience, "Report sent. Our support team will get back to you.");
+          toast(audience, "Report sent to the Maza-Maza team.");
           setMessage("");
           onClose();
         }}

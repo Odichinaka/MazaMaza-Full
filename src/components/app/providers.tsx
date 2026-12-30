@@ -1,16 +1,15 @@
 "use client";
 
-import { WifiOff } from "lucide-react";
+import { Unplug, WifiOff } from "lucide-react";
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Logo } from "@/components/ui/display";
-import { CLOUD } from "@/lib/firebase/env";
-import { onFix, resumeIfAllowed, startWatching } from "@/lib/location";
+import { CONNECTED } from "@/lib/firebase/env";
+import { onFixEvery, resumeIfAllowed, startWatching } from "@/lib/location";
 import { runReminders } from "@/lib/reminders";
-import { startSimulation } from "@/lib/sim";
-import { STORAGE_KEY, useStore } from "@/lib/store";
+import { useStore } from "@/lib/store";
 
-/** Cloud mode: real people answer through Firebase, so this tab only keeps its own clock jobs going. */
-function startCloudTicker() {
+/** Jobs that follow the clock: offers running out, and reminders. */
+function startTicker() {
   const id = window.setInterval(() => {
     const now = Date.now();
     useStore.getState().expireRequests(now);
@@ -19,55 +18,33 @@ function startCloudTicker() {
   return () => window.clearInterval(id);
 }
 
-/**
- * Loads saved data and keeps it live. Demo mode: open tabs share one copy and stand-in drivers and customers
- * answer. Cloud mode: Firebase sign-in and live data (lib/firebase/sync.ts).
- */
+/** Signs back in, loads the account and keeps it live (lib/firebase/sync.ts). Without a connection it says so and stops. */
 export function AppProvider({ children }: { children: ReactNode }) {
+  return CONNECTED ? <Live>{children}</Live> : <NotConnected />;
+}
+
+function Live({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
     let alive = true;
-    const loaded = Promise.resolve(useStore.persist.rehydrate());
-    if (CLOUD) {
-      loaded
-        .then(() => import("@/lib/firebase/sync"))
-        .then((sync) => sync.startCloud())
-        .catch((err) => console.error("Couldn't connect to Firebase:", err))
-        .finally(() => alive && setReady(true));
-    } else loaded.then(() => alive && setReady(true));
-    const onStorage = (e: StorageEvent) => {
-      if (e.key === STORAGE_KEY) useStore.persist.rehydrate();
-    };
-    // In cloud mode Firebase keeps tabs in step; re-reading this tab's saved copy would only fight it.
-    if (!CLOUD) window.addEventListener("storage", onStorage);
+    Promise.resolve(useStore.persist.rehydrate())
+      .then(() => import("@/lib/firebase/sync"))
+      .then((sync) => sync.startCloud())
+      .catch((err) => console.error("Couldn't connect to Firebase:", err))
+      .finally(() => alive && setReady(true));
     resumeIfAllowed();
     // While you're sharing your live location, each new position goes to the share (every few seconds at most).
     const sharing = () => useStore.getState().liveShares.some((x) => !x.stopped && x.until > Date.now());
     if (sharing()) startWatching();
-    let lastSent = 0;
-    const stopSharingUpdates = onFix((fix) => {
-      if (!sharing() || fix.at - lastSent < 5000) return;
-      lastSent = fix.at;
-      useStore.getState().updateLiveShares(fix);
+    const stopSharingUpdates = onFixEvery(5000, (fix) => {
+      if (sharing()) useStore.getState().updateLiveShares(fix);
     });
-    const run = CLOUD ? startCloudTicker : startSimulation;
-    let stop = run();
-    // A page parked in the back/forward cache must let go of the simulation, or the tab you're
-    // actually looking at waits for it forever. Take it back if the page is restored.
-    const onHide = () => stop();
-    const onShow = (e: PageTransitionEvent) => {
-      if (e.persisted) stop = run();
-    };
-    window.addEventListener("pagehide", onHide);
-    window.addEventListener("pageshow", onShow);
+    const stopTicker = startTicker();
     return () => {
       alive = false;
-      window.removeEventListener("storage", onStorage);
-      window.removeEventListener("pagehide", onHide);
-      window.removeEventListener("pageshow", onShow);
       stopSharingUpdates();
-      stop();
+      stopTicker();
     };
   }, []);
 
@@ -85,6 +62,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
       <OfflineBanner />
       {children}
     </>
+  );
+}
+
+/** A copy of the site that was put online without its settings. Nothing here could reach a real driver, so nothing opens. */
+function NotConnected() {
+  return (
+    <main className="grid min-h-dvh place-items-center bg-bg px-6 text-center">
+      <div className="grid max-w-sm justify-items-center gap-3">
+        <Logo dark={false} size="lg" />
+        <Unplug size={32} className="mt-4 text-muted" aria-hidden />
+        <h1 className="font-display text-xl font-bold">This copy of Maza-Maza isn&apos;t connected</h1>
+        <p className="text-muted">It can&apos;t reach any drivers or customers, so you can&apos;t book or drive from here. Use the link Maza-Maza gave you.</p>
+      </div>
+    </main>
   );
 }
 

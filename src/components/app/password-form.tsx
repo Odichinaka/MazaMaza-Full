@@ -4,11 +4,12 @@ import Link from "next/link";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/controls";
-import { CLOUD, PASSWORD_MARKER } from "@/lib/firebase/env";
-import { canHash, checkPassword, hashPassword, MIN_PASSWORD } from "@/lib/password";
+import { PASSWORD_MARKER } from "@/lib/firebase/env";
 import { useStore } from "@/lib/store";
 import { toast } from "@/lib/toasts";
 import type { Side } from "@/lib/types";
+
+const MIN_PASSWORD = 8;
 
 /** Set, change or remove the optional password. Logging in with it uses the account's email. */
 export function PasswordForm({ audience, profileHref }: { audience: Side; profileHref: string }) {
@@ -33,16 +34,12 @@ export function PasswordForm({ audience, profileHref }: { audience: Side; profil
       </div>
     );
   }
-  if (!CLOUD && !canHash()) {
-    return <p className="rounded-xl bg-lost-bg px-3 py-2 text-[0.88rem] text-lost">Passwords can only be set on a secure (https) page. Open Maza-Maza from its normal address and try again.</p>;
-  }
-
   const tooShort = next.length > 0 && next.length < MIN_PASSWORD;
   const mismatch = again.length > 0 && again !== next;
   const ok = next.length >= MIN_PASSWORD && again === next && (!stored || current.length > 0);
 
-  /** Cloud mode: Firebase holds the password, linked to this account (lib/firebase/auth.ts). */
-  const cloud = async (work: (auth: typeof import("@/lib/firebase/auth")) => Promise<void>, done: string) => {
+  /** Firebase holds the password, linked to this account (lib/firebase/auth.ts). */
+  const run = async (work: (auth: typeof import("@/lib/firebase/auth")) => Promise<void>, done: string) => {
     try {
       await work(await import("@/lib/firebase/auth"));
       setCurrent("");
@@ -62,48 +59,20 @@ export function PasswordForm({ audience, profileHref }: { audience: Side; profil
     if (!ok || busy) return;
     setBusy(true);
     setWrong(false);
-    if (CLOUD) {
-      return cloud(async (auth) => {
-        await auth.savePassword(email, next, stored ? current : undefined);
-        setPassword(PASSWORD_MARKER);
-      }, stored ? "Password changed." : "Password set. You can now log in with your email and password.");
-    }
-    try {
-      if (stored && !(await checkPassword(current, stored))) {
-        setWrong(true);
-        return;
-      }
-      setPassword(await hashPassword(next));
-      setCurrent("");
-      setNext("");
-      setAgain("");
-      toast(audience, stored ? "Password changed." : "Password set. You can now log in with your email and password.");
-    } finally {
-      setBusy(false);
-    }
+    await run(async (auth) => {
+      await auth.savePassword(email, next, stored ? current : undefined);
+      setPassword(PASSWORD_MARKER);
+    }, stored ? "Password changed." : "Password set. You can now log in with your email and password.");
   };
 
   const remove = async () => {
     if (!stored || busy) return;
     setBusy(true);
     setWrong(false);
-    if (CLOUD) {
-      return cloud(async (auth) => {
-        await auth.removePassword(current);
-        setPassword(null);
-      }, "Password removed.");
-    }
-    try {
-      if (!(await checkPassword(current, stored))) {
-        setWrong(true);
-        return;
-      }
+    await run(async (auth) => {
+      await auth.removePassword(current);
       setPassword(null);
-      setCurrent("");
-      toast(audience, "Password removed.");
-    } finally {
-      setBusy(false);
-    }
+    }, "Password removed.");
   };
 
   return (

@@ -1,5 +1,5 @@
-import { COL, decodeTrip, omit, type TripDoc } from "@/lib/firebase/model";
-import { adminDb } from "@/lib/server/firebase-admin";
+import { COL, decodeTrip, DRIVER_LOCATIONS, omit, type TripDoc } from "@/lib/firebase/model";
+import { adminDb, adminRtdb } from "@/lib/server/firebase-admin";
 
 /**
  * A shared trip-tracking link (/share/<trip id>): family following a ride, or the receiver of a delivery.
@@ -13,8 +13,12 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const data = doc.data() as TripDoc;
   const trip = decodeTrip(data, "");
   const driver = omit(trip.driver, "payout");
+  // Where the driver is, only while they're on this trip.
+  const onTheRoad = ["to_pickup", "at_pickup", "on_trip"].includes(trip.stage);
+  const at = onTheRoad ? await adminRtdb().ref(`${DRIVER_LOCATIONS}/${data.driverUid}`).get().then((x) => x.val()).catch(() => null) : null;
+  const spot = at ? { lat: at.lat, lng: at.lng, at: at.at } : null;
   return Response.json(
-    { trip: { ...trip, driver, customerSource: "bot", driverSource: "bot" }, places: [data.pickupPlace, data.dropPlace] },
+    { trip: { ...trip, driver, customerSource: "other", driverSource: "other" }, spot, places: [data.pickupPlace, data.dropPlace] },
     { headers: { "Cache-Control": "no-store" } },
   );
 }

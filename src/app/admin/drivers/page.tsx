@@ -9,6 +9,7 @@ import { Pill } from "@/components/ui/display";
 import { useNow } from "@/hooks/use-now";
 import { VEHICLE_LABEL } from "@/lib/config";
 import { relativeTime } from "@/lib/format";
+import { docStatus } from "@/lib/documents";
 import { useStore } from "@/lib/store";
 import type { DriverApplication } from "@/lib/types";
 
@@ -61,7 +62,7 @@ export default function DriversAdmin() {
           </thead>
           <tbody className="divide-y divide-line">
             {rows.map((a) => {
-              const done = a.documents.filter((d) => d.status !== "missing").length;
+              const done = a.documents.filter((d) => docStatus(d) !== "missing").length;
               return (
                 <tr key={a.id} className="hover:bg-surface-2">
                   <td className="px-4 py-3">

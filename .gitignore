@@ -55,3 +55,4 @@ firebase-key.json
 *-firebase-adminsdk-*.json
 /.next-test/
 /public/maplibre/
+/public/face/vision_wasm_internal.*

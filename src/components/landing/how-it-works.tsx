@@ -15,7 +15,8 @@ export function HowItWorks() {
             ))}
           </ol>
         </div>
-        <Reveal className="haggle" label="A bargain between a customer and a driver">
+        <Reveal className="haggle" label="An example of a bargain between a customer and a driver">
+          <figcaption className="hg-tag">Example</figcaption>
           <p className="bubble b-you">
             Choba to GRA? <span className="amt">₦2,500</span>
           </p>

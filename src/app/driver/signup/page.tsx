@@ -1,45 +1,60 @@
 "use client";
 
-import { Bike, Car, CircleCheck, Upload } from "lucide-react";
+import { Bike, Car } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useLayoutEffect, useState } from "react";
-import { readSession, removeSession } from "@/components/auth/auth-parts";
-import { VEHICLE_KEY } from "@/components/auth/onboarding";
+import { useEffect, useState } from "react";
+import { forgetPick, useRole } from "@/components/auth/onboarding";
+import { docsFor, FileRow, SelfieRow } from "@/components/driver/documents";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/controls";
 import { Logo } from "@/components/ui/display";
 import { Toaster } from "@/components/ui/toaster";
 import { CITY } from "@/lib/city";
+import type { DocKey, SentFile } from "@/lib/documents";
 import { naira } from "@/lib/format";
 import { useStore } from "@/lib/store";
 import { RIDE_CLASS_ORDER, RIDE_CLASSES } from "@/lib/ride-classes";
-import type { RideClass, VehicleType } from "@/lib/types";
+import type { RideClass, Role, VehicleType } from "@/lib/types";
 
 const STEPS = ["Vehicle", "About you", "Your vehicle", "Documents", "Guarantor", "Review"];
-const DOCS = [
-  { key: "nin", label: "NIN slip or card", hint: "Front side, all four corners visible" },
-  { key: "licence", label: "Driver's licence", hint: "Class A for bikes, Class B for cars" },
-  { key: "vehicle_papers", label: "Vehicle papers", hint: "Registration and road-worthiness" },
-  { key: "selfie", label: "Selfie", hint: "Face the camera in good light" },
-  { key: "vehicle_photo", label: "Vehicle photo", hint: "Show the plate number clearly" },
-];
+/** The two ways to work. Someone who signed up as a driver or a rider sees only theirs. */
+const WORK = {
+  car: { icon: Car, label: "Car driver", sub: "Rides in Economy, Comfort, SUV or Group", title: "Drive with Maza-Maza", intro: "You carry passengers in your car. You buy a day ticket only on the days you go out, and keep every fare.", other: "I'll deliver by motorbike instead" },
+  bike: { icon: Bike, label: "Dispatch rider", sub: "Parcels, food and documents. No passengers.", title: "Deliver with Maza-Maza", intro: "You deliver parcels on your motorbike. You buy a day ticket only on the days you go out, and keep every fare.", other: "I'll drive a car instead" },
+} as const;
 
 const phoneOk = (p: string) => p.replace(/\D/g, "").length >= 10;
 
 export default function DriverSignup() {
   const router = useRouter();
   const submit = useStore((s) => s.submitApplication);
+  const setRole = useStore((s) => s.setRole);
   const settings = useStore((s) => s.settings);
   const status = useStore((s) => s.driver.status);
   const accountName = useStore((s) => s.customer.profile.name);
   const accountPhone = useStore((s) => s.customer.phone);
   const TICKET_PRICE = { car: settings.ticketCar, bike: settings.ticketBike };
   const [step, setStep] = useState(0);
-  const [type, setType] = useState<VehicleType>("car");
+  const savedRole = useStore((s) => s.customer.role);
+  const lastVehicle = useStore((s) => s.driver.profile.vehicle.type);
+  const role = useRole();
+  // Drivers start on the car and riders on the motorbike. A change made here lasts until they pick another role.
+  const [changed, setChanged] = useState<{ role: Role | null; type: VehicleType } | null>(null);
+  const type: VehicleType = changed?.role === role && changed ? changed.type : role === "rider" ? "bike" : role === "driver" ? "car" : lastVehicle;
+  const setType = (t: VehicleType) => setChanged({ role, type: t });
+  const oneKind = role === "driver" || role === "rider";
+  const work = WORK[type];
+  const DOCS = docsFor(type);
   const [rideClass, setRideClass] = useState<RideClass>("economy");
   const [f, setF] = useState({ name: accountName, phone: accountPhone, nin: "", licence: "", vehicle: "", plate: "", gName: "", gPhone: "", gRel: "" });
-  const [files, setFiles] = useState<Record<string, string>>({});
+  const [picked, setFiles] = useState<Partial<Record<DocKey, SentFile>>>({});
+  // Sending it again after we asked for a change: what we already have for this vehicle doesn't need sending twice.
+  const before = useStore((s) => s.applications.find((a) => a.isMe));
+  const onFile = Object.fromEntries((before?.vehicleType === type ? before.documents : []).flatMap((d) => (d.uploadedAt ? [[d.key, { name: d.fileName ?? "On file", at: d.uploadedAt }]] : [])));
+  // The selfie is the live check, not a file. Someone who did it while signing up doesn't do it twice.
+  const selfieAt = useStore((s) => s.customer.faceCheckedAt);
+  const files: Partial<Record<DocKey, SentFile>> = { ...onFile, ...picked, selfie: selfieAt ? { name: "Live selfie check passed", at: selfieAt } : undefined };
   const [agree, setAgree] = useState(false);
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
 
@@ -51,14 +66,6 @@ export default function DriverSignup() {
     f.gName.trim().length >= 3 && phoneOk(f.gPhone) && f.gRel.trim().length >= 2,
     agree,
   ][step];
-
-  // Coming from "Are you a passenger, driver or rider?": start on what they picked. They can still change it here.
-  // Checked each time the page shows, not just once: Next keeps it alive if they go back and pick the other one.
-  useLayoutEffect(() => {
-    const picked = readSession(VEHICLE_KEY);
-    removeSession(VEHICLE_KEY);
-    if (picked === "car" || picked === "bike") queueMicrotask(() => setType(picked));
-  }, []);
 
   useEffect(() => {
     if (status === "pending" || status === "approved") router.replace("/driver");
@@ -73,9 +80,14 @@ export default function DriverSignup() {
       rideClass: type === "car" ? rideClass : undefined,
       vehicle: f.vehicle.trim(),
       plate: f.plate.trim().toUpperCase(),
+      nin: f.nin,
+      licence: f.licence.trim().toUpperCase(),
       guarantor: { name: f.gName.trim(), phone: f.gPhone.trim(), relationship: f.gRel.trim() },
       files,
     });
+    // Someone who registered as a passenger stays one, and works as well.
+    if (savedRole !== "passenger") setRole(type === "bike" ? "rider" : "driver");
+    forgetPick();
     router.push("/driver");
   };
 
@@ -86,7 +98,8 @@ export default function DriverSignup() {
           <Link href="/" aria-label="Maza-Maza home">
             <Logo />
           </Link>
-          <span className="text-[0.84rem] text-on-hero-muted">
+          <span className="text-right text-[0.84rem] leading-snug text-on-hero-muted">
+            {oneKind && <b className="block text-on-hero">{type === "bike" ? "Rider application" : "Driver application"}</b>}
             Step {step + 1} of {STEPS.length}
           </span>
         </div>
@@ -101,17 +114,29 @@ export default function DriverSignup() {
 
       <main className="mx-auto grid w-full max-w-xl flex-1 content-start gap-4 px-4 py-5">
         <div className="flex items-baseline justify-between gap-3">
-          <h1 className="font-display text-[1.3rem] font-bold tracking-tight">{["Sign up to drive", "About you", "Your vehicle", "Upload documents", "Your guarantor", "Check and send"][step]}</h1>
+          <h1 className="font-display text-[1.3rem] font-bold tracking-tight">{[oneKind ? work.title : "How will you work?", "About you", "Your vehicle", "Upload documents", "Your guarantor", "Check and send"][step]}</h1>
         </div>
 
         {step === 0 && (
           <>
-            <p className="text-muted">Choose how you&apos;ll work. You buy a day ticket only on the days you go out, and keep every fare.</p>
+            <p className="text-muted">{oneKind ? work.intro : "Choose how you'll work. You buy a day ticket only on the days you go out, and keep every fare."}</p>
+            {oneKind && (
+              <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-2xl border-2 border-brand bg-brand-soft p-4">
+                <work.icon size={28} aria-hidden />
+                <span>
+                  <b className="block">{work.label}</b>
+                  <span className="text-[0.84rem] text-muted">{work.sub}</span>
+                </span>
+                <span className="text-right font-display text-[1.2rem] font-bold">
+                  {naira(TICKET_PRICE[type])} <small className="block font-sans text-[0.8rem] font-semibold text-muted">a day you work</small>
+                </span>
+              </div>
+            )}
+            {!oneKind && (
             <div className="grid gap-3 sm:grid-cols-2">
-              {([
-                ["car", Car, "Car driver", "Rides in Economy, Comfort, SUV or Group"],
-                ["bike", Bike, "Dispatch rider", "Parcels, food and documents. No passengers."],
-              ] as const).map(([v, Icon, label, sub]) => (
+              {(["car", "bike"] as const).map((v) => {
+                const { icon: Icon, label, sub } = WORK[v];
+                return (
                 <button
                   key={v}
                   type="button"
@@ -126,8 +151,10 @@ export default function DriverSignup() {
                     {naira(TICKET_PRICE[v])} <small className="font-sans text-[0.8rem] font-semibold text-muted">/ day you work</small>
                   </span>
                 </button>
-              ))}
+                );
+              })}
             </div>
+            )}
             {type === "car" && (
               <div className="grid gap-2">
                 <p className="text-[0.85rem] font-bold">Your car&apos;s class</p>
@@ -161,7 +188,14 @@ export default function DriverSignup() {
                 <option disabled>Abuja (coming soon)</option>
               </select>
             </div>
-            <p className="text-[0.84rem] text-muted">You&apos;ll need: your NIN, driver&apos;s licence, vehicle papers, a selfie, a photo of your vehicle and a guarantor.</p>
+            <p className="text-[0.84rem] text-muted">
+              You&apos;ll need: your NIN, driver&apos;s licence, {type === "bike" ? "motorbike" : "car"} papers, a selfie, a photo of your {type === "bike" ? "motorbike" : "car"} and a guarantor.
+            </p>
+            {oneKind && (
+              <button type="button" onClick={() => setType(type === "bike" ? "car" : "bike")} className="justify-self-start text-[0.9rem] font-bold text-brand">
+                {work.other}
+              </button>
+            )}
           </>
         )}
 
@@ -184,33 +218,19 @@ export default function DriverSignup() {
 
         {step === 3 && (
           <>
-            <p className="text-[0.88rem] text-muted">Clear photos or PDFs. Our team checks them before you can buy your first ticket.</p>
+            <p className="text-[0.88rem] text-muted">Clear photos or PDFs. Wait for each one to say Received. Our team checks them before you can buy your first ticket.</p>
             <ul className="grid gap-2">
               {DOCS.map((d) => (
                 <li key={d.key}>
-                  <label className={`flex cursor-pointer items-center gap-3 rounded-2xl border-[1.5px] p-3 ${files[d.key] ? "border-brand bg-brand-soft" : "border-line bg-surface hover:border-ink"}`}>
-                    <span className="grid size-10 flex-none place-items-center rounded-xl bg-surface-2">
-                      {files[d.key] ? <CircleCheck size={20} className="text-brand" aria-hidden /> : <Upload size={18} aria-hidden />}
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <b className="block text-[0.92rem]">{d.label}</b>
-                      <small className="block truncate text-[0.78rem] text-muted">{files[d.key] ?? d.hint}</small>
-                    </span>
-                    <span className="text-[0.82rem] font-bold text-brand">{files[d.key] ? "Change" : "Upload"}</span>
-                    <input
-                      type="file"
-                      accept="image/*,application/pdf"
-                      className="sr-only"
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        if (file) setFiles({ ...files, [d.key]: file.name });
-                      }}
-                    />
-                  </label>
+                  {d.key === "selfie" ? (
+                    <SelfieRow label={d.label} hint={d.hint} done={!!files.selfie} />
+                  ) : (
+                    <FileRow docKey={d.key} label={d.label} hint={d.hint} sent={files[d.key]} onSent={(f) => setFiles((p) => ({ ...p, [d.key]: f }))} />
+                  )}
                 </li>
               ))}
             </ul>
-            <p className="text-[0.76rem] text-muted">Files are only seen by the Maza-Maza review team.</p>
+            <p className="text-[0.76rem] text-muted">Only you and the Maza-Maza review team can open these.</p>
           </>
         )}
 
@@ -233,7 +253,7 @@ export default function DriverSignup() {
                 ["NIN", f.nin ? `•••••••${f.nin.slice(-4)}` : ""],
                 ["Vehicle", f.vehicle],
                 ["Plate", f.plate.toUpperCase()],
-                ["Documents", `${Object.keys(files).length} of ${DOCS.length} uploaded`],
+                ["Documents", `${DOCS.filter((d) => files[d.key]).length} of ${DOCS.length} received`],
                 ["Guarantor", `${f.gName} (${f.gRel})`],
               ].map(([k, v]) => (
                 <div key={k} className="flex justify-between gap-4 px-3.5 py-2.5">
@@ -264,7 +284,7 @@ export default function DriverSignup() {
       <footer className="sticky bottom-0 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)]">
         <div className="mx-auto grid max-w-xl grid-cols-[auto_minmax(0,1fr)] gap-2 px-4 py-3">
           {step === 0 ? (
-            <Link href="/account" className="inline-flex min-h-[52px] items-center rounded-full border-[1.5px] border-line px-5 font-bold">
+            <Link href="/account" onClick={forgetPick} className="inline-flex min-h-[52px] items-center rounded-full border-[1.5px] border-line px-5 font-bold">
               Cancel
             </Link>
           ) : (

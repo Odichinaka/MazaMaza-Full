@@ -3,19 +3,13 @@
 import { Check } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ChatButton } from "@/components/app/chat-view";
 import { AppProvider } from "@/components/app/providers";
 import { Avatar, Logo, Plate, RouteDots } from "@/components/ui/display";
 import { MapView } from "@/components/map/map-view";
 import { useNow } from "@/hooks/use-now";
-import { place } from "@/lib/data/places";
-import { tripTimes } from "@/lib/eta";
+import { useTracking } from "@/hooks/use-tracking";
 import { capitalise, clock, firstName, minutesLabel } from "@/lib/format";
-import { vehiclePosition } from "@/lib/geo";
-import { knownRoute, useRoute } from "@/lib/routing";
-import { CLOUD } from "@/lib/firebase/env";
 import { useSharedTrip } from "@/lib/firebase/public";
-import { useStore } from "@/lib/store";
 import type { Trip } from "@/lib/types";
 
 const RIDE_STATUS: Record<string, string> = {
@@ -40,7 +34,7 @@ const DELIVERY_STATUS: Record<string, string> = {
 
 /**
  * The link a customer shares. For a ride, family follow it for safety. For a delivery, it's the receiver's page:
- * when the package arrives, where the rider is, and a group chat with the rider and the sender.
+ * when the package arrives and where the rider is.
  */
 export default function SharedTripPage() {
   return (
@@ -52,11 +46,9 @@ export default function SharedTripPage() {
 
 function SharedTrip() {
   const { id } = useParams<{ id: string }>();
-  const local = useStore((s) => s.trips.find((t) => t.id === id));
-  // Cloud mode: whoever opens the link reads the trip from the server, signed in or not.
-  const remote = useSharedTrip(CLOUD ? id : null);
-  const trip = CLOUD ? remote : local;
-  if (trip === undefined && CLOUD) return <div className="grid min-h-dvh place-items-center text-muted" aria-busy="true">Loading the trip…</div>;
+  // Whoever opens the link reads the trip from the server, signed in or not.
+  const trip = useSharedTrip(id);
+  if (trip === undefined) return <div className="grid min-h-dvh place-items-center text-muted" aria-busy="true">Loading the trip…</div>;
   if (!trip) {
     return (
       <div className="grid min-h-dvh place-items-center px-6 text-center">
@@ -75,10 +67,7 @@ function SharedTrip() {
 
 function Tracking({ trip }: { trip: Trip }) {
   const now = useNow(1000);
-  const a = place(trip.pickupId);
-  const b = place(trip.dropId);
-  const route = useRoute(a, b);
-  const times = tripTimes(trip, route ?? knownRoute(a, b), now);
+  const { a, b, km, times, vehicle, note } = useTracking(trip, now);
   const live = trip.stage !== "completed" && trip.stage !== "cancelled" && trip.stage !== "payment";
   const send = trip.mode === "send";
   const sender = firstName(trip.customer.name);
@@ -94,7 +83,7 @@ function Tracking({ trip }: { trip: Trip }) {
         <MapView
           pickup={a}
           drop={b}
-          vehicle={live ? vehiclePosition(trip.stage, trip.stageAt, now, a, b, trip.driverSource === "me", route?.road ? route.path : undefined) : undefined}
+          vehicle={live ? vehicle : undefined}
         />
       </div>
       <div className="mx-auto grid w-full max-w-xl gap-4 px-4 py-4 pb-[calc(16px+env(safe-area-inset-bottom))]">
@@ -110,6 +99,7 @@ function Tracking({ trip }: { trip: Trip }) {
                 <p className="text-[0.95rem]">
                   About <b>{clock(times.arriveAt)}</b> at {b.name}. {DELIVERY_STATUS[trip.stage]}.
                 </p>
+                {note && <p className="text-[0.82rem] text-counter">{note}</p>}
               </>
             ) : (
               <h1 className="font-display text-[1.4rem] font-bold tracking-tight">{DELIVERY_STATUS[trip.stage]}</h1>
@@ -142,13 +132,13 @@ function Tracking({ trip }: { trip: Trip }) {
             </h1>
             {live && (
               <p className="text-[0.92rem]">
-                At {b.name} about <b>{clock(times.arriveAt)}</b> ({minutesLabel(times.leftToDrop)})
+                At {b.name} about <b>{clock(times.arriveAt)}</b> ({minutesLabel(times.leftToDrop)}){note && <span className="mt-1 block text-[0.82rem] text-counter">{note}</span>}
               </p>
             )}
           </section>
         )}
 
-        <RouteDots from={a.name} to={b.name} meta={`${(route ?? knownRoute(a, b)).km} km · ${minutesLabel(times.tripMin)} drive`} />
+        <RouteDots from={a.name} to={b.name} meta={`${km} km · ${minutesLabel(times.tripMin)} drive`} />
         <div className="flex items-center gap-3 rounded-2xl border-[1.5px] border-line p-3">
           <Avatar name={trip.driver.name} size="lg" />
           <div className="min-w-0 flex-1">
@@ -160,15 +150,6 @@ function Tracking({ trip }: { trip: Trip }) {
           <Plate>{trip.driver.vehicle.plate}</Plate>
         </div>
 
-        {/* The receiver's chat runs on this device's data, so it waits for a server chat route in cloud mode. */}
-        {send && trip.stage !== "cancelled" && !CLOUD && (
-          <div className="grid gap-2">
-            <ChatButton trip={trip} me="recipient" href={`/share/${trip.id}/chat`} />
-            <p className="text-center text-[0.8rem] text-muted">
-              Chat with {trip.driver.short} and {sender} about the delivery. Your number stays private.
-            </p>
-          </div>
-        )}
         {!send && (
           <p className="text-[0.84rem] text-muted">
             If you&apos;re worried, call {sender} first. In an emergency, call{" "}

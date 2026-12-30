@@ -5,12 +5,14 @@ import type { FareSettings } from "./pricing";
 
 export type Mode = "ride" | "send";
 export type VehicleType = "car" | "bike";
+/** What someone registered as. A driver takes passengers by car; a rider delivers parcels by motorbike. */
+export type Role = "passenger" | "driver" | "rider";
 export type PayMethod = "cash" | "transfer";
 /** Car classes: see lib/ride-classes.ts. Dispatch bikes have no class. */
 export type RideClass = "economy" | "comfort" | "suv" | "group";
 export type TopUpMethod = "card" | "transfer" | "ussd";
-/** Whether a person is the signed-in user ("me") or someone else on the platform. */
-export type Source = "me" | "bot";
+/** Whose record it is: the signed-in person's, or somebody else's. */
+export type Source = "me" | "other";
 
 export interface Place {
   id: string;
@@ -27,7 +29,6 @@ export interface Person {
   id: string;
   name: string;
   short: string;
-  rating: number;
 }
 
 export interface Vehicle {
@@ -41,10 +42,17 @@ export interface Vehicle {
 export interface Payout {
   bank: string;
   accountNumber: string;
+  /** The name the bank has for it. */
   accountName: string;
+  bankCode?: string;
+  /** When the bank confirmed the name. Missing on accounts saved before 30 Dec 2026, which nobody had checked. */
+  checkedAt?: number;
 }
 
 export interface DriverPublic extends Person {
+  /** The average of the stars passengers gave, and how many gave them. Only the server sets these (lib/server/ratings.ts). */
+  rating?: number;
+  ratings?: number;
   vehicle: Vehicle;
   /** Where customers send transfers. Fares go straight to the driver. */
   payout?: Payout;
@@ -78,9 +86,6 @@ export interface RideRequest {
   status: RequestStatus;
   createdAt: number;
   expiresAt: number;
-  /** Shown to drivers; the real app works this out from live GPS. */
-  kmToPickup: number;
-  reach: number;
   rideClass?: RideClass;
   /** Booked in advance: when the pickup is. */
   scheduledFor?: number;
@@ -152,8 +157,7 @@ export interface Trip {
 }
 
 export type Side = "customer" | "driver";
-/** Deliveries add the receiver to the chat, from the tracking link. */
-export type ChatFrom = Side | "recipient";
+export type ChatFrom = Side;
 
 export interface ChatMessage {
   id: string;
@@ -213,6 +217,8 @@ export interface DriverDocument {
   label: string;
   status: DocStatus;
   fileName?: string;
+  /** When the file reached the server (for the selfie, when they passed the live check). None: we don't have it. */
+  uploadedAt?: number;
 }
 
 export interface Guarantor {
@@ -230,6 +236,9 @@ export interface DriverApplication {
   vehicleType: VehicleType;
   vehicle: string;
   plate: string;
+  /** Their NIN and licence number, to check against the documents. Only they and admins can read them. */
+  nin?: string;
+  licence?: string;
   documents: DriverDocument[];
   guarantor: Guarantor;
   status: "pending" | "approved" | "rejected";
@@ -240,6 +249,10 @@ export interface DriverApplication {
 export type ReportKind = "overcharge" | "safety" | "sos" | "lost_item" | "conduct" | "other";
 
 export interface Report {
+  /** The account that sent it, so an admin can call them. */
+  fromUid?: string;
+  /** SOS only: how many people on the safety team were really reached. Missing until the server has tried. */
+  alerted?: number;
   id: string;
   kind: ReportKind;
   tripId?: string;

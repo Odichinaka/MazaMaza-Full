@@ -4,7 +4,14 @@ export const naira = (n: number) => `${n < 0 ? "−" : ""}₦${nf.format(Math.ab
 export const plainNumber = (n: number) => nf.format(Math.round(n));
 export const digitsOnly = (s: string) => parseInt(s.replace(/\D/g, ""), 10) || 0;
 
+/** "★ 4.6 (12)", or "New" until a passenger has rated them. Ratings come from passengers only (lib/server/ratings.ts). */
+export const starsText = (d: { rating?: number; ratings?: number }) => (d.rating && d.ratings ? `★ ${d.rating.toFixed(1)} (${d.ratings})` : "New");
 export const firstName = (name: string) => name.split(" ")[0];
+/** "Ada Obi" → "Ada O.", the form other people see. */
+export const shortName = (name: string) => {
+  const [first, last] = name.trim().split(/\s+/);
+  return last ? `${first} ${last[0].toUpperCase()}.` : (first ?? "");
+};
 export const initials = (name: string) =>
   name
     .split(/\s+/)

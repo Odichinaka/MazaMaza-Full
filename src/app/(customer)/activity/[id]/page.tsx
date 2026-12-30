@@ -39,7 +39,7 @@ export default function TripReceipt() {
         <Avatar name={t.driver.name} size="lg" />
         <div className="min-w-0 flex-1">
           <p className="flex flex-wrap items-center gap-2 font-bold">
-            {t.driver.short} <Stars rating={t.driver.rating} />
+            {t.driver.short} <Stars of={t.driver} />
           </p>
           <p className="text-[0.76rem] text-muted">
             {capitalise(t.driver.vehicle.description)}

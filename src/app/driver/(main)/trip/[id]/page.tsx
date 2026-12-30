@@ -8,17 +8,15 @@ import { ChatButton } from "@/components/app/chat-view";
 import { MapLayout, Page, Panel } from "@/components/app/layout-parts";
 import { ReportSheet } from "@/components/customer/report-sheet";
 import { Button, ButtonLink } from "@/components/ui/button";
-import { Avatar, LockedFare, Stars } from "@/components/ui/display";
+import { Avatar, LockedFare } from "@/components/ui/display";
 import { MapView } from "@/components/map/map-view";
 import { useNow } from "@/hooks/use-now";
 import { DRIVER_CANCEL_REASONS, NO_SHOW_WAIT_MS } from "@/lib/config";
 import { FeedCard } from "@/components/driver/feed-card";
 import { ScheduledJob } from "@/components/driver/scheduled-job";
 import { place } from "@/lib/data/places";
-import { tripTimes } from "@/lib/eta";
+import { useTracking } from "@/hooks/use-tracking";
 import { clock, firstName, minutesSeconds, naira } from "@/lib/format";
-import { vehiclePosition } from "@/lib/geo";
-import { knownRoute, useRoute } from "@/lib/routing";
 import { driverFeed, nextJobWindow, queuedDriverTrip, todayTicket, todaysDriverTrips, useStore } from "@/lib/store";
 import type { Trip } from "@/lib/types";
 
@@ -44,8 +42,7 @@ function Live({ trip }: { trip: Trip }) {
   const [report, setReport] = useState(false);
   const [sos, setSos] = useState(false);
   const [cancel, setCancel] = useState(false);
-  const a = place(trip.pickupId);
-  const b = place(trip.dropId);
+  const { a, b, times, vehicle, note } = useTracking(trip, now);
   const name = firstName(trip.customer.name);
   const send = trip.mode === "send";
   const item = (trip.notes[0] ?? "parcel").toLowerCase();
@@ -54,8 +51,6 @@ function Live({ trip }: { trip: Trip }) {
   const payout = s.driver.profile.payout;
   const waited = now - trip.stageAt;
   const noShowIn = Math.max(0, Math.ceil((NO_SHOW_WAIT_MS - waited) / 1000));
-  const route = useRoute(a, b);
-  const times = tripTimes(trip, route ?? knownRoute(a, b), now);
   const freeIn = nextJobWindow(s, now);
   const queued = queuedDriverTrip(s);
   const nextJobs = freeIn !== null ? driverFeed(s, now) : [];
@@ -79,7 +74,7 @@ function Live({ trip }: { trip: Trip }) {
   const step = ["to_pickup", "at_pickup", "on_trip", "payment"].indexOf(trip.stage);
 
   return (
-    <MapLayout map={<MapView pickup={a} drop={b} vehicle={vehiclePosition(trip.stage, trip.stageAt, now, a, b, true, route?.road ? route.path : undefined)} />}>
+    <MapLayout map={<MapView pickup={a} drop={b} vehicle={vehicle} />}>
       <Panel
         footer={
           <Button size="lg" block onClick={() => (trip.stage === "payment" ? s.confirmPaid(trip.id) : s.advanceTrip(trip.id))}>
@@ -90,6 +85,7 @@ function Live({ trip }: { trip: Trip }) {
         <div className="grid gap-1">
           <h1 className="font-display text-[1.12rem] leading-tight font-bold tracking-tight">{copy.title}</h1>
           <p className="text-[0.8rem] text-muted">{copy.sub}</p>
+          {note && <p className="text-[0.78rem] font-semibold text-counter">{note}</p>}
           <div className="mt-2 grid grid-cols-4 gap-1" aria-hidden>
             {[0, 1, 2, 3].map((i) => (
               <i key={i} className={`h-1 rounded ${i <= step ? "bg-brand" : "bg-line"}`} />
@@ -100,7 +96,7 @@ function Live({ trip }: { trip: Trip }) {
           <Avatar name={trip.customer.name} size="lg" />
           <div className="min-w-0 flex-1">
             <p className="flex flex-wrap items-center gap-2 font-bold">
-              {trip.customer.short} <Stars rating={trip.customer.rating} />
+              {trip.customer.short}
             </p>
             <p className="text-[0.76rem] text-muted">
               {trip.notes.length ? trip.notes.join(" · ") : "No note"} · pays by {trip.payMethod}

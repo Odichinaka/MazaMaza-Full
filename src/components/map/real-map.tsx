@@ -65,7 +65,7 @@ export function RealMap(props: MapProps & { path?: [number, number][]; me?: { la
       .then((ml) => {
         if (cancelled || !box.current) return;
         lib.current = ml;
-        // Served from public/, copied there by scripts/copy-map-worker.mjs.
+        // Served from public/, copied there by scripts/copy-public-files.mjs.
         ml.setWorkerUrl("/maplibre/maplibre-gl-worker.mjs");
         const dark = matchMedia("(prefers-color-scheme: dark)").matches;
         instance = new ml.Map({

@@ -35,15 +35,16 @@ service cloud.firestore {
       );
     }
 
-    // A driver's public profile (customers see it on bids and trips), their status and wallet balance.
+    // A driver's public profile (customers see it on bids and trips), their status and wallet balance. The server
+    // writes the balance, the stars (from passengers) and the bank account (once the bank confirms the name).
     match /drivers/{uid} {
       allow read: if signedIn();
       allow create: if signedIn() && me() == uid
         && request.resource.data.status in ['none', 'pending']
-        && !('balance' in request.resource.data);
+        && !request.resource.data.keys().hasAny(['balance', 'rating', 'ratings', 'ratingSum', 'payout']);
       allow update: if signedIn() && (
         (me() == uid
-          && !changed().hasAny(['balance', 'rating'])
+          && !changed().hasAny(['balance', 'rating', 'ratings', 'ratingSum', 'payout'])
           && (!changed().hasAny(['status'])
               || (resource.data.status in ['none', 'rejected'] && request.resource.data.status == 'pending'))) ||
         (isAdmin() && onlyChanges(['status']))
@@ -56,6 +57,11 @@ service cloud.firestore {
       }
       match /tickets/{id} {
         allow read: if signedIn() && (me() == uid || isAdmin());
+        allow write: if false;
+      }
+      // One per trip, behind the driver's average. Reviews and who gave what stay with the trip.
+      match /ratings/{tripId} {
+        allow read: if isAdmin();
         allow write: if false;
       }
     }
@@ -130,7 +136,8 @@ service cloud.firestore {
     // Complaints and SOS alerts. Admins read and resolve them.
     match /reports/{id} {
       allow read: if isAdmin() || (signedIn() && resource.data.fromUid == me());
-      allow create: if signedIn() && request.resource.data.fromUid == me() && request.resource.data.status == 'open';
+      allow create: if signedIn() && request.resource.data.fromUid == me() && request.resource.data.status == 'open'
+        && !('alerted' in request.resource.data);
       allow update: if isAdmin() && onlyChanges(['status']);
     }
 

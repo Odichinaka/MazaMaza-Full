@@ -2,39 +2,26 @@
 
 import { useRouter } from "next/navigation";
 import { RequireAccount } from "@/components/app/require-account";
-import { PillButton, writeSession } from "@/components/auth/auth-parts";
 import { RideTogetherArt } from "@/components/auth/illustrations";
-import { nextWelcomeStep, ROLE_KEY, type Role } from "@/components/auth/onboarding";
+import { nextWelcomeStep, pickRole } from "@/components/auth/onboarding";
+import { RoleRows } from "@/components/auth/roles";
 import { WelcomeScreen } from "@/components/auth/welcome-screen";
+import { useStore } from "@/lib/store";
+import type { Role } from "@/lib/types";
 
+/** Only for people who made their account from Log in, so they never saw the first sign-up screen. */
 export default function RolePage() {
   const router = useRouter();
+  const setRole = useStore((s) => s.setRole);
   const pick = (role: Role) => {
-    writeSession(ROLE_KEY, role);
+    pickRole(role);
+    setRole(role);
     router.push(nextWelcomeStep("role"));
   };
   return (
     <RequireAccount>
-      <WelcomeScreen
-        centered
-        back="/welcome"
-        title="Are you a passenger, driver or rider?"
-        subtitle={
-          <>
-            Riders deliver parcels by motorbike.
-            <br />
-            You can switch any time in Account.
-          </>
-        }
-        art={<RideTogetherArt />}
-      >
-        <PillButton onClick={() => pick("passenger")}>Passenger</PillButton>
-        <PillButton tone="soft" onClick={() => pick("driver")}>
-          Driver
-        </PillButton>
-        <PillButton tone="soft" onClick={() => pick("rider")}>
-          Rider
-        </PillButton>
+      <WelcomeScreen centered back="/welcome" title="How will you use Maza-Maza?" art={<RideTogetherArt />}>
+        <RoleRows onPick={pick} />
       </WelcomeScreen>
     </RequireAccount>
   );

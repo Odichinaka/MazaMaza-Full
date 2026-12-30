@@ -3,7 +3,7 @@
 // Calls to the app's API for the things the browser isn't trusted to do itself: matching a bid,
 // starting and checking wallet top-ups, and buying a day ticket. Each sends the Firebase ID token.
 
-import type { DayTicket, TopUpMethod } from "../types";
+import type { DayTicket, Payout, TopUpMethod } from "../types";
 import { idToken } from "./auth";
 
 export class ApiError extends Error {
@@ -15,15 +15,15 @@ export class ApiError extends Error {
   }
 }
 
-async function api<T>(path: string, body: unknown = {}): Promise<T> {
+async function api<T>(path: string, body: unknown = {}, method: "POST" | "GET" = "POST"): Promise<T> {
   const token = await idToken();
   if (!token) throw new ApiError(401, "Sign in first.");
   let res: Response;
   try {
     res = await fetch(path, {
-      method: "POST",
+      method,
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-      body: JSON.stringify(body),
+      body: method === "GET" ? undefined : JSON.stringify(body),
     });
   } catch {
     throw new ApiError(0, "No connection. Check your internet and try again.");
@@ -38,7 +38,6 @@ export const acceptBidOnServer = (bidId: string, tripId: string) => api<{ tripId
 export interface TopUpStart {
   reference: string;
   amount: number;
-  provider: "paystack" | "simulator";
   checkoutUrl?: string;
   transfer?: { accountNumber: string; accountName: string | null; bankName: string | null; expiresAt: string };
 }
@@ -49,6 +48,10 @@ export type PaymentState = { reference: string; status: "PENDING" | "PAID" | "FA
 
 export const verifyTopUp = (reference: string) => api<PaymentState>("/api/wallet/verify", { reference });
 
-export const simulatePaid = (reference: string) => api<PaymentState>("/api/wallet/sim-pay", { reference });
-
 export const buyTicketOnServer = () => api<{ ticket: DayTicket }>("/api/wallet/ticket");
+
+/** The banks a driver can be paid into. */
+export const listBanks = () => api<{ banks: { name: string; code: string }[] }>("/api/driver/payout", undefined, "GET");
+
+/** Asks the bank whose account it is. With `save`, it becomes the account passengers see. */
+export const checkPayout = (bankCode: string, accountNumber: string, save = false) => api<{ payout: Payout }>("/api/driver/payout", { bankCode, accountNumber, save });

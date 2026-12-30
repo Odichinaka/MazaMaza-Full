@@ -1,6 +1,6 @@
 "use client";
 
-import { CircleCheck, LoaderCircle, MessageSquare, Phone, Siren, UserPlus } from "lucide-react";
+import { CircleCheck, LoaderCircle, MessageSquare, Phone, Siren, TriangleAlert, UserPlus } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -10,11 +10,12 @@ import { place } from "@/lib/data/places";
 import { clock, firstName } from "@/lib/format";
 import { currentFix, startWatching, type Fix } from "@/lib/location";
 import { useStore } from "@/lib/store";
-import { toast } from "@/lib/toasts";
 import type { Side, Trip } from "@/lib/types";
 
 /** How long the SOS live-location link stays on. */
 const SHARE_HOURS = 4;
+/** If the server hasn't said who it reached by now, treat it as nobody: better a call to 112 than waiting. */
+const GIVE_UP_MS = 15_000;
 
 /** 0803 000 0000 → +2348030000000, so the SMS app gets a number it can send to. */
 const dialable = (phone: string) => {
@@ -30,14 +31,16 @@ const smsHref = (phone: string, body: string) => `sms:${dialable(phone)}?&body=$
 /**
  * The emergency sheet on a live trip. Call 112 is first and one tap. "Send SOS" alerts the safety team with where
  * you are and who you're with, starts a live-location link, and then helps you text it to your emergency contacts.
+ * The server writes back how many people it reached (reportEvent in lib/server/push-events.ts), and only that is claimed.
  */
 export function SosSheet({ open, onClose, trip, by }: { open: boolean; onClose: () => void; trip: Trip; by: Side }) {
   const s = useStore();
-  const now = useNow(15_000);
+  const now = useNow();
   const [busy, setBusy] = useState(false);
   const [fix, setFix] = useState<Fix | null>(null);
   // Once sent, the sheet keeps showing it for this trip, even after closing and opening it again.
   const sent = s.reports.find((r) => r.kind === "sos" && r.tripId === trip.id);
+  const reached = sent?.alerted ?? (sent && now - sent.createdAt > GIVE_UP_MS ? 0 : undefined);
   const share = s.liveShares.find((x) => !x.stopped && x.until > now);
   const me = by === "customer" ? s.customer.profile.name : s.driver.profile.name || s.customer.profile.name;
   const from = place(trip.pickupId).name;
@@ -60,16 +63,14 @@ export function SosSheet({ open, onClose, trip, by }: { open: boolean; onClose: 
     startWatching();
     let at: Fix | null = null;
     try {
-      at = await currentFix(8_000);
+      at = await currentFix({ timeoutMs: 8_000 });
     } catch {
       /* no location: the alert still goes, with the trip route */
     }
     setFix(at);
     const shareId = share?.id ?? s.startLiveShare(SHARE_HOURS);
     if (at) s.updateLiveShares(at);
-    // UI only: this lands in the reports list. The backend will page the on-call safety team at once.
     s.report("sos", message(shareId, at), by, trip.id);
-    toast(by, "SOS sent. Our safety team will call you now.");
     setBusy(false);
   };
 
@@ -90,7 +91,7 @@ export function SosSheet({ open, onClose, trip, by }: { open: boolean; onClose: 
       {!sent ? (
         <>
           <p className="text-[0.9rem]">
-            Or send an SOS. We alert the Maza-Maza safety team with where you are, this trip and the {by === "customer" ? "driver's plate number" : "customer's details"}, and turn on a live-location link you can
+            Or send an SOS. We try to alert the Maza-Maza safety team with where you are, this trip and the {by === "customer" ? "driver's plate number" : "customer's details"}, and turn on a live-location link you can
             send to {contacts.length ? contacts.map((c) => firstName(c.name)).join(" and ") : "someone you trust"}.
           </p>
           <Button size="lg" block variant="dark" disabled={busy} onClick={() => void sendSos()}>
@@ -100,15 +101,29 @@ export function SosSheet({ open, onClose, trip, by }: { open: boolean; onClose: 
         </>
       ) : (
         <>
-          <div className="grid gap-1 rounded-2xl bg-accept-bg p-3.5 text-accept">
-            <p className="flex items-center gap-2 font-bold">
-              <CircleCheck size={18} aria-hidden /> Safety team alerted at {clock(sent.createdAt)}
+          {reached === undefined ? (
+            <p className="flex items-center gap-2 rounded-2xl bg-surface-2 p-3.5 font-bold" role="status">
+              <LoaderCircle size={18} className="animate-spin" aria-hidden /> Telling the safety team…
             </p>
-            <p className="text-[0.86rem] text-ink">
-              Keep your phone with you; they&apos;ll call you.
-              {share ? ` Your live location is shared until ${clock(share.until)}.` : ""}
-            </p>
-          </div>
+          ) : reached > 0 ? (
+            <div className="grid gap-1 rounded-2xl bg-accept-bg p-3.5 text-accept" role="status">
+              <p className="flex items-center gap-2 font-bold">
+                <CircleCheck size={18} aria-hidden /> Safety team alerted at {clock(sent.createdAt)}
+              </p>
+              <p className="text-[0.86rem] text-ink">They have your number. Keep your phone with you, and call 112 if you&apos;re in danger.</p>
+            </div>
+          ) : (
+            <div className="grid gap-2 rounded-2xl bg-lost-bg p-3.5 text-lost" role="alert">
+              <p className="flex items-center gap-2 font-bold">
+                <TriangleAlert size={18} aria-hidden /> We couldn&apos;t reach the safety team
+              </p>
+              <p className="text-[0.86rem] text-ink">Don&apos;t wait for us. Call 112 now, and text someone you trust below.</p>
+              <button type="button" disabled={busy} onClick={() => void sendSos()} className="justify-self-start text-[0.86rem] font-bold underline disabled:opacity-60">
+                {busy ? "Trying again…" : "Try the safety team again"}
+              </button>
+            </div>
+          )}
+          {share && <p className="text-[0.86rem] text-muted">Your live location is shared until {clock(share.until)} with anyone who has the link.</p>}
           <p className="font-bold">Tell someone you trust</p>
           <div className="grid gap-2">
             {contacts.map((c) => (

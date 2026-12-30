@@ -1,17 +1,18 @@
 "use client";
 
-// What admins see across the whole platform in cloud mode: every customer, driver, day ticket, wallet top-up and
+// What admins see across the whole platform: every customer, driver, day ticket, wallet top-up and
 // recent request. Kept apart from the main store so an admin who also rides or drives doesn't see other people's
 // requests in their own screens. Started and stopped by lib/firebase/sync.ts.
 
 import { collection, collectionGroup, limit, onSnapshot, orderBy, query, where, type Unsubscribe } from "firebase/firestore";
 import { create } from "zustand";
-import type { DayTicket, Person, RideRequest } from "../types";
+import type { DayTicket, Person, RideRequest, Role } from "../types";
 import { firestore } from "./client";
 import { COL, decodeRequest, type DriverDoc, type PaymentDoc, type RequestDoc, type UserDoc } from "./model";
 
 export interface AdminCustomer extends Person {
   phone: string;
+  role?: Role;
   createdAt: number;
 }
 export interface AdminDriver extends DriverDoc {
@@ -46,7 +47,7 @@ export function startAdminData(me: string) {
         set({
           customers: snap.docs.map((d) => {
             const u = d.data() as UserDoc;
-            return { id: d.id, name: u.name || "No name yet", short: u.short || u.name || "New customer", rating: u.rating ?? 5, phone: u.phone ?? "", createdAt: u.createdAt ?? 0 };
+            return { id: d.id, name: u.name || "No name yet", short: u.short || u.name || "New customer", phone: u.phone ?? "", role: u.role, createdAt: u.createdAt ?? 0 };
           }),
         }),
       failed("customers"),

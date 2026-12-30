@@ -3,9 +3,17 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { AuthStep, PHONE_KEY, PillButton, readSession } from "@/components/auth/auth-parts";
-import { GOOGLE_ON, useGoogle } from "@/components/auth/google";
+import { useGoogle } from "@/components/auth/google";
+import { nextWelcomeStep, usePickedRole } from "@/components/auth/onboarding";
+import { RoleBadge } from "@/components/auth/roles";
 import { fullPhone, isMobile, localDigits, spacedDigits } from "@/lib/phone";
 import { useStore } from "@/lib/store";
+
+const INTRO = {
+  passenger: "Drivers see your first name when you book. We send receipts to your email.",
+  driver: "Use your name as it is on your driver's licence. Passengers see your first name.",
+  rider: "Use your name as it is on your driver's licence. Customers see your first name.",
+};
 
 const input =
   "min-h-14 w-full rounded-xl border-2 border-transparent bg-surface-2 px-4 text-[1.05rem] font-semibold outline-none placeholder:font-normal placeholder:text-muted focus:border-brand focus:bg-surface";
@@ -15,6 +23,7 @@ export default function NamePage() {
   const s = useStore();
   const google = useGoogle("login");
   const uid = s.customer.profile.id;
+  const role = usePickedRole();
   const [first, setFirst] = useState("");
   const [last, setLast] = useState("");
   const [email, setEmail] = useState("");
@@ -33,7 +42,6 @@ export default function NamePage() {
 
   // Google already told us their name and email, and they may have typed a number on the way here.
   useEffect(() => {
-    if (!GOOGLE_ON) return;
     let gone = false;
     void (async () => {
       const methods = await (await import("@/lib/firebase/auth")).loginMethods();
@@ -55,7 +63,8 @@ export default function NamePage() {
   const save = () => {
     if (!ok) return;
     s.setProfile({ name: `${first.trim()} ${last.trim()}`, email: email.trim().toLowerCase(), ...(viaGoogle && { phone: fullPhone(digits) }) });
-    router.push("/welcome/role");
+    if (role) s.setRole(role);
+    router.push(role ? nextWelcomeStep("role") : "/welcome/role");
   };
 
   // They used Google but already have a phone account: drop the empty Google one, so Google can be connected later.
@@ -71,13 +80,14 @@ export default function NamePage() {
   return (
     <AuthStep
       title="About you"
+      badge={<RoleBadge />}
       footer={
         <PillButton disabled={!ok} onClick={save}>
           Continue
         </PillButton>
       }
     >
-      <p className="text-[1.02rem] text-muted">Drivers see your first name when you book. We send receipts to your email.</p>
+      <p className="text-[1.02rem] text-muted">{INTRO[role ?? "passenger"]}</p>
       <form
         className="grid gap-3"
         onSubmit={(e) => {
@@ -122,7 +132,7 @@ export default function NamePage() {
           Continue
         </button>
       </form>
-      {GOOGLE_ON && !s.customer.profile.name && (
+      {!s.customer.profile.name && (
         <p className="text-[0.95rem] text-muted">
           Already have an account?{" "}
           <button type="button" disabled={google.busy || switching} onClick={() => void (viaGoogle ? switchToPhone() : google.start())} className="font-bold text-brand disabled:opacity-60">

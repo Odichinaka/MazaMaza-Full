@@ -9,14 +9,9 @@ import { MapView } from "@/components/map/map-view";
 import { useNow } from "@/hooks/use-now";
 import { mapXY } from "@/lib/data/places";
 import { clock, firstName, relativeTime } from "@/lib/format";
-import { CLOUD } from "@/lib/firebase/env";
 import { useLiveShare } from "@/lib/firebase/public";
-import { useStore } from "@/lib/store";
 
-/**
- * The page a live-location link opens: where the person is, how fresh it is, and until when they're sharing.
- * Until the backend relays positions between phones, it follows a share made on this same device.
- */
+/** The page a live-location link opens: where the person is, how fresh it is, and until when they're sharing. */
 export default function LiveLocationPage() {
   return (
     <AppProvider>
@@ -27,13 +22,10 @@ export default function LiveLocationPage() {
 
 function LiveLocation() {
   const { id } = useParams<{ id: string }>();
-  const local = useStore((s) => s.liveShares.find((x) => x.id === id));
-  // Cloud mode: the position comes live from Firestore, so family can follow from their own phone.
-  const remote = useLiveShare(CLOUD ? id : null);
-  const share = CLOUD ? remote : local;
+  const share = useLiveShare(id);
   const now = useNow(5000);
 
-  if (share === undefined && CLOUD) return <div className="grid min-h-dvh place-items-center text-muted" aria-busy="true">Loading…</div>;
+  if (share === undefined) return <div className="grid min-h-dvh place-items-center text-muted" aria-busy="true">Loading…</div>;
   if (!share) {
     return (
       <div className="grid min-h-dvh place-items-center px-6 text-center">

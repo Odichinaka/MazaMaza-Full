@@ -1,4 +1,6 @@
+import Image from "next/image";
 import Link from "next/link";
+import booking from "./booking.webp";
 
 export function WebAppBand() {
   return (
@@ -12,39 +14,14 @@ export function WebAppBand() {
             <Link className="btn btn-danfo btn-lg" href="/ride">
               Book a ride
             </Link>
-            <Link className="btn btn-line btn-lg" href="/driver/signup">
+            <Link className="btn btn-line btn-lg" href="/signup/driver">
               Start driving
             </Link>
           </div>
         </div>
-        <div className="phone" aria-hidden="true">
-          <div className="phone-screen">
-            <div className="ps-top">
-              <b>Offers near you</b>
-              <span className="ps-live">
-                <i />
-                Online
-              </span>
-            </div>
-            <div className="ps-ticket">
-              <span className="mono">DAY TICKET · ACTIVE</span>
-              <b>Until 23:59 tonight</b>
-            </div>
-            <div className="ps-offer">
-              <b>Rumuokoro → GRA</b>
-              <span className="amt">₦1,800</span>
-              <span>1.2 km away</span>
-            </div>
-            <div className="ps-offer">
-              <b>Trans-Amadi → Woji</b>
-              <span className="amt">₦2,200</span>
-              <span>2.4 km away</span>
-            </div>
-            <div className="ps-acts">
-              <span className="a1">Counter</span>
-              <span className="a2">Accept</span>
-            </div>
-          </div>
+        <div className="phone">
+          {/* A picture of the real booking screen (booking.webp, beside this file). Take a new one when that screen changes. */}
+          <Image className="phone-screen" src={booking} alt="The Maza-Maza booking screen in a phone browser" unoptimized />
         </div>
       </div>
     </section>

@@ -6,8 +6,6 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { AuthStep, PillButton } from "@/components/auth/auth-parts";
 import { pathAfterSignIn } from "@/components/auth/flows";
-import { CLOUD } from "@/lib/firebase/env";
-import { canHash, checkPassword } from "@/lib/password";
 import { useStore } from "@/lib/store";
 
 const input =
@@ -21,42 +19,23 @@ export default function PasswordLoginPage() {
   const [password, setPassword] = useState("");
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
   const [problem, setProblem] = useState("");
   const ok = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) && password.length > 0;
 
   const submit = async () => {
     if (!ok || busy) return;
     setBusy(true);
-    setFailed(false);
     setProblem("");
-    if (CLOUD) {
-      // Firebase checks the email and password, then the account loads like a phone log in.
-      try {
-        const [{ signInWithPassword }, { loadAccount }] = await Promise.all([import("@/lib/firebase/auth"), import("@/lib/firebase/sync")]);
-        const user = await signInWithPassword(email, password);
-        await loadAccount(user);
-        const { customer, locationAsked } = useStore.getState();
-        signIn(customer.phone);
-        router.push(pathAfterSignIn("login", { named: !!customer.profile.name, locationAsked }));
-      } catch (err) {
-        setProblem(err instanceof Error ? err.message : "Something went wrong. Try again.");
-        setBusy(false);
-      }
-      return;
-    }
+    // Firebase checks the email and password, then the account loads like a phone log in.
     try {
-      // UI only: checks the account saved on this device. Firebase Auth will check it on the server.
-      const { customer } = useStore.getState();
-      const match = !!customer.password && customer.email.toLowerCase() === email.trim().toLowerCase() && (await checkPassword(password, customer.password));
-      if (!match) {
-        setFailed(true);
-        return;
-      }
+      const [{ signInWithPassword }, { loadAccount }] = await Promise.all([import("@/lib/firebase/auth"), import("@/lib/firebase/sync")]);
+      const user = await signInWithPassword(email, password);
+      await loadAccount(user);
+      const { customer, locationAsked } = useStore.getState();
       signIn(customer.phone);
-      const { locationAsked } = useStore.getState();
       router.push(pathAfterSignIn("login", { named: !!customer.profile.name, locationAsked }));
-    } finally {
+    } catch (err) {
+      setProblem(err instanceof Error ? err.message : "Something went wrong. Try again.");
       setBusy(false);
     }
   };
@@ -71,7 +50,6 @@ export default function PasswordLoginPage() {
         </PillButton>
       }
     >
-      {!CLOUD && !canHash() && <p className="rounded-xl bg-lost-bg px-3 py-2 text-[0.88rem] text-lost">Password log in needs a secure (https) page. Log in with your phone instead.</p>}
       <form
         className="grid gap-3"
         onSubmit={(e) => {
@@ -92,8 +70,7 @@ export default function PasswordLoginPage() {
           value={email}
           onChange={(e) => {
             setEmail(e.target.value);
-            setFailed(false);
-          }}
+                  }}
           className={input}
         />
         <div className="relative">
@@ -108,8 +85,7 @@ export default function PasswordLoginPage() {
             value={password}
             onChange={(e) => {
               setPassword(e.target.value);
-              setFailed(false);
-            }}
+                      }}
             className={`${input} pr-14`}
           />
           <button
@@ -125,11 +101,6 @@ export default function PasswordLoginPage() {
           Log in
         </button>
       </form>
-      {failed && (
-        <p className="text-[0.92rem] font-semibold text-danger" role="alert">
-          That email and password don&apos;t match. If you haven&apos;t set a password, log in with your phone.
-        </p>
-      )}
       {problem && (
         <p className="text-[0.92rem] font-semibold text-danger" role="alert">
           {problem}

@@ -1,68 +1,42 @@
 "use client";
 
-import { ChevronRight, KeyRound, Smartphone } from "lucide-react";
+import { Check, KeyRound, Smartphone } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef } from "react";
 import { Logo } from "@/components/ui/display";
+import { naira } from "@/lib/format";
 import { takeNext } from "@/lib/next-path";
-import { useStore } from "@/lib/store";
-import { DealIllustration } from "./auth-parts";
-import { FLOWS } from "./flows";
-import { GOOGLE_ON, GoogleIcon, useGoogle } from "./google";
+import { ticketPrice, useStore } from "@/lib/store";
+import type { Role } from "@/lib/types";
+import { ChoiceRow, DealIllustration } from "./auth-parts";
+import { FLOWS, type AuthIntent } from "./flows";
+import { GoogleIcon, useGoogle } from "./google";
+import { homePath, pathAfterSetup, pickRole } from "./onboarding";
 
-const COPY = {
-  login: {
-    blurb: "Good to see you again.",
-    title: "Log in",
-    phone: "Log in with phone",
-    google: "Log in with Google",
-    switchText: "New to Maza-Maza?",
-    switchLabel: "Sign up",
-    switchHref: "/signup",
-  },
-  signup: {
-    blurb: "Name your price on every ride.",
-    title: "Create your account",
-    phone: "Sign up with phone",
-    google: "Sign up with Google",
-    switchText: "Already have an account?",
-    switchLabel: "Log in",
-    switchHref: "/login",
-  },
+const LOGIN = { blurb: "Good to see you again.", title: "Log in" };
+const SIGNUP: Record<Role, { blurb: string; title: string }> = {
+  passenger: { blurb: "Name your price on every ride.", title: "Sign up as a passenger" },
+  driver: { blurb: "Carry passengers. Keep every fare.", title: "Sign up as a driver" },
+  rider: { blurb: "Deliver parcels. Keep every fare.", title: "Sign up as a rider" },
 };
 
-function Choice({ icon, label, sub, onClick, disabled }: { icon: ReactNode; label: string; sub: string; onClick: () => void; disabled?: boolean }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      className="flex min-h-16 items-center gap-4 rounded-2xl border-[1.5px] border-line bg-surface px-4 py-3 text-left transition-colors enabled:hover:border-ink disabled:opacity-60"
-    >
-      <span className="grid size-11 flex-none place-items-center rounded-full bg-surface-2 text-brand">{icon}</span>
-      <span className="min-w-0 flex-1">
-        <b className="block text-[1.05rem] font-semibold">{label}</b>
-        <small className="block text-[0.84rem] text-muted">{sub}</small>
-      </span>
-      <ChevronRight size={20} className="flex-none text-muted" aria-hidden />
-    </button>
-  );
-}
-
-/** The first screen of log in and of sign up: a code to the phone, or Google. A password is an option they add later. */
-export function ChoiceScreen({ intent }: { intent: "login" | "signup" }) {
+/** How to log in, or how to sign up as a passenger, driver or rider: a code to the phone, or Google. A password is an option they add later. */
+export function ChoiceScreen({ intent, role }: { intent: AuthIntent; role?: Role }) {
   const router = useRouter();
   const signedIn = useStore((s) => s.signedIn);
   const named = useStore((s) => !!s.customer.profile.name);
   const started = useRef(false);
-  const copy = COPY[intent];
+  const copy = role ? SIGNUP[role] : LOGIN;
+  const verb = intent === "signup" ? "Sign up" : "Log in";
   const google = useGoogle(intent);
 
-  // Already logged in: skip straight to where they were going.
+  // Remember the role for the steps ahead. Already logged in: skip straight to where they were going.
   useEffect(() => {
-    if (signedIn && named && !started.current) router.replace(takeNext());
-  }, [signedIn, named, router]);
+    if (role) pickRole(role);
+    if (!signedIn || !named || started.current) return;
+    router.replace(role ? pathAfterSetup(role) : takeNext(homePath(useStore.getState().customer.role ?? "passenger")));
+  }, [signedIn, named, role, router]);
 
   // Next keeps visited pages alive in the background, so start fresh whenever this one is hidden.
   useEffect(
@@ -89,7 +63,7 @@ export function ChoiceScreen({ intent }: { intent: "login" | "signup" }) {
         <Link href="/" aria-label="Maza-Maza home" className="absolute top-[calc(env(safe-area-inset-top)+16px)] left-5">
           <Logo />
         </Link>
-        <DealIllustration />
+        <DealIllustration role={role} />
         <p className="text-center text-[1.15rem] font-semibold lg:text-[1.3rem]">{copy.blurb}</p>
       </section>
 
@@ -97,12 +71,10 @@ export function ChoiceScreen({ intent }: { intent: "login" | "signup" }) {
         <div className="mx-auto grid w-full max-w-md gap-6">
           <h1 className="text-[1.85rem] leading-tight font-bold tracking-tight">{copy.title}</h1>
           <div className="grid gap-3">
-            <Choice icon={<Smartphone size={22} aria-hidden />} label={copy.phone} sub="We'll text you a code" onClick={() => go(FLOWS[intent].phone)} />
-            {GOOGLE_ON && (
-              <Choice icon={<GoogleIcon />} label={copy.google} sub={google.busy ? "Opening Google…" : "No code needed"} disabled={google.busy} onClick={() => void withGoogle()} />
-            )}
+            <ChoiceRow icon={<Smartphone size={22} aria-hidden />} label={`${verb} with phone`} sub="We'll text you a code" onClick={() => go(FLOWS[intent].phone)} />
+            <ChoiceRow icon={<GoogleIcon />} label={`${verb} with Google`} sub={google.busy ? "Opening Google…" : "No code needed"} disabled={google.busy} onClick={() => void withGoogle()} />
             {intent === "login" && (
-              <Choice icon={<KeyRound size={22} aria-hidden />} label="Log in with password" sub="Use your email, if you've set a password" onClick={() => go("/login/password")} />
+              <ChoiceRow icon={<KeyRound size={22} aria-hidden />} label="Log in with password" sub="Use your email, if you've set a password" onClick={() => go("/login/password")} />
             )}
             {google.error && (
               <p role="alert" className="text-[0.9rem] font-semibold text-danger">
@@ -110,13 +82,24 @@ export function ChoiceScreen({ intent }: { intent: "login" | "signup" }) {
               </p>
             )}
           </div>
-          {intent === "signup" && <p className="text-[0.9rem] text-muted">Next you&apos;ll add your name and email. You can set a password later in your profile if you want one.</p>}
-          <p className="text-[1rem] text-muted">
-            {copy.switchText}{" "}
-            <Link href={copy.switchHref} className="font-bold text-brand">
-              {copy.switchLabel}
-            </Link>
-          </p>
+          {role === "passenger" && <p className="text-[0.9rem] text-muted">Next you&apos;ll add your name and email, and then you can book.</p>}
+          {(role === "driver" || role === "rider") && <WorkNeeds role={role} />}
+          <div className="grid gap-2 text-[1rem] text-muted">
+            <p>
+              {intent === "signup" ? "Already have an account?" : "New to Maza-Maza?"}{" "}
+              <Link href={intent === "signup" ? "/login" : "/signup"} className="font-bold text-brand">
+                {intent === "signup" ? "Log in" : "Sign up"}
+              </Link>
+            </p>
+            {role && (
+              <p>
+                Not a {role}?{" "}
+                <Link href="/signup" className="font-bold text-brand">
+                  Change
+                </Link>
+              </p>
+            )}
+          </div>
         </div>
         <p className="mx-auto mt-auto w-full max-w-md pt-10 text-[0.82rem] leading-relaxed text-muted">
           By continuing, you agree to our{" "}
@@ -131,5 +114,29 @@ export function ChoiceScreen({ intent }: { intent: "login" | "signup" }) {
         </p>
       </section>
     </div>
+  );
+}
+
+/** What drivers and riders should have ready before they start, and what working costs. */
+function WorkNeeds({ role }: { role: "driver" | "rider" }) {
+  const price = useStore((s) => ticketPrice(s, role === "rider" ? "bike" : "car"));
+  const needs =
+    role === "rider"
+      ? ["Your NIN", "Class A licence", "Motorbike papers", "A guarantor"]
+      : ["Your NIN", "Class B licence", "Car papers", "A guarantor"];
+  return (
+    <section className="grid gap-3 rounded-2xl bg-surface-2 p-4">
+      <h2 className="font-bold">What you&apos;ll need</h2>
+      <ul className="grid grid-cols-2 gap-x-3 gap-y-2 text-[0.92rem]">
+        {needs.map((n) => (
+          <li key={n} className="flex items-center gap-2">
+            <Check size={16} strokeWidth={2.6} className="flex-none text-brand" aria-hidden /> {n}
+          </li>
+        ))}
+      </ul>
+      <p className="border-t border-line pt-3 text-[0.9rem] text-muted">
+        No commission. You buy a <b className="text-ink">{naira(price)}</b> day ticket only on the days you {role === "rider" ? "ride" : "drive"}.
+      </p>
+    </section>
   );
 }

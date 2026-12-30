@@ -1,6 +1,6 @@
 import { Lock } from "lucide-react";
 import type { ReactNode } from "react";
-import { capitalise, initials, naira } from "@/lib/format";
+import { capitalise, initials, naira, starsText } from "@/lib/format";
 import type { PayMethod } from "@/lib/types";
 
 export function Avatar({ name, size = "md", dark = false }: { name: string; size?: "sm" | "md" | "lg"; dark?: boolean }) {
@@ -86,8 +86,9 @@ export function Dot({ kind }: { kind: "a" | "b" }) {
   );
 }
 
-export function Stars({ rating }: { rating: number }) {
-  return <span className="text-[0.74rem] font-semibold text-muted">★ {rating.toFixed(1)}</span>;
+/** A driver's stars and how many passengers gave them. */
+export function Stars({ of }: { of: { rating?: number; ratings?: number } }) {
+  return <span className="text-[0.74rem] font-semibold text-muted">{starsText(of)}</span>;
 }
 
 export function EmptyState({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {

@@ -6,12 +6,22 @@ import { MapLayout, Page, Panel } from "@/components/app/layout-parts";
 import { BidCard } from "@/components/customer/parts";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { MapView } from "@/components/map/map-view";
+import { useNearby } from "@/hooks/use-nearby";
 import { useNow } from "@/hooks/use-now";
 import { place } from "@/lib/data/places";
-import { CLOUD } from "@/lib/firebase/env";
 import { clock, dayLabel, minutesSeconds, naira } from "@/lib/format";
 import { RIDE_CLASSES, classOf } from "@/lib/ride-classes";
 import { useStore } from "@/lib/store";
+import type { RideRequest } from "@/lib/types";
+
+/** Who could answer: only people who are really online near the pickup. */
+function Waiting({ req, who, now }: { req: RideRequest; who: string; now: number }) {
+  const near = useNearby(place(req.pickupId), req.mode, now, classOf(req));
+  const n = near.drivers.length;
+  if (!near.ready) return "Sending your offer…";
+  if (!n) return `No ${who} are online near you yet. Anyone who comes online will see your offer.`;
+  return `${n} ${n === 1 ? who.slice(0, -1) : who} online near you. Waiting for replies…`;
+}
 
 export default function RequestPage() {
   const { id } = useParams<{ id: string }>();
@@ -38,7 +48,7 @@ export default function RequestPage() {
   const a = place(req.pickupId);
   const b = place(req.dropId);
   const bids = s.bids.filter((x) => x.requestId === id && x.status === "active").sort((x, y) => x.amount - y.amount);
-  const who = req.mode === "ride" ? "drivers" : "dispatch riders";
+  const who = req.mode === "ride" ? `${RIDE_CLASSES[classOf(req)].label} drivers` : "dispatch riders";
 
   if (req.status !== "open") {
     const again = () => {
@@ -109,9 +119,7 @@ export default function RequestPage() {
         <p className="rounded-xl bg-surface-2 px-3 py-2.5 text-[0.84rem] text-muted" aria-live="polite">
           {bids.length
             ? `${bids.length} ${bids.length === 1 ? "reply" : "replies"} so far. Accept one, or wait for more.`
-            : CLOUD
-              ? `Sent to ${who} nearby. Waiting for replies…`
-              : `Sent to ${req.reach} ${who} nearby. Waiting for replies…`}{" "}
+            : <Waiting req={req} who={who} now={now} />}{" "}
           Expires in {minutesSeconds(left)}.
         </p>
         <ul className="grid gap-2" aria-label="Replies from drivers">

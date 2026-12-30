@@ -1,4 +1,4 @@
-// Whether the app talks to Firebase ("cloud mode") or keeps everything in this browser ("demo mode").
+// The app's Firebase connection. Everything on screen comes from it: there are no stand-in people, trips or payments.
 // The NEXT_PUBLIC_ values are inlined at build time, so these are constants on both server and client.
 
 export const firebaseConfig = {
@@ -9,12 +9,10 @@ export const firebaseConfig = {
   databaseURL: process.env.NEXT_PUBLIC_FIREBASE_DATABASE_URL || undefined,
 };
 
-/** Cloud mode: real accounts, shared data and live updates through Firebase. */
-export const CLOUD = !!firebaseConfig.projectId && !!firebaseConfig.apiKey;
-/** Demo mode: data stays on this device and stand-in drivers and customers answer. */
-export const DEMO = !CLOUD;
+/** False when this copy was built without its Firebase settings. It then says so and stops (components/app/providers.tsx). */
+export const CONNECTED = !!firebaseConfig.projectId && !!firebaseConfig.apiKey;
 /** Using the local Firebase emulators rather than a real project. */
-export const EMULATORS = CLOUD && process.env.NEXT_PUBLIC_FIREBASE_EMULATORS === "1";
+export const EMULATORS = CONNECTED && process.env.NEXT_PUBLIC_FIREBASE_EMULATORS === "1";
 export const EMULATOR_HOST = process.env.NEXT_PUBLIC_FIREBASE_EMULATOR_HOST || "127.0.0.1";
 /**
  * Each browser tab keeps its own sign-in and data, so one browser can be a customer in one tab and a driver in
@@ -35,7 +33,7 @@ export const SMS_SENDER_NAME = process.env.NEXT_PUBLIC_SMS_SENDER_NAME?.trim() ?
 export const RECAPTCHA_ID = "recaptcha-box";
 
 /**
- * In cloud mode Firebase holds the password; the store only keeps this marker saying one is set, so the
+ * Firebase holds the password; the store only keeps this marker saying one is set, so the
  * password form shows "change" rather than "set". It is never a hash and is never checked.
  */
 export const PASSWORD_MARKER = { salt: "", hash: "firebase", setAt: 0 };

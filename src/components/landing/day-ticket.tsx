@@ -1,6 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { naira } from "@/lib/format";
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -14,10 +15,11 @@ const getToday = () => {
 };
 const getServerToday = () => "Today";
 
-export function DayTicket() {
+/** What a day ticket looks like, at today's price. */
+export function DayTicket({ price }: { price: number }) {
   const today = useSyncExternalStore(subscribe, getToday, getServerToday);
   return (
-    <div className="ticket" role="img" aria-label="A day ticket for a car driver: valid until 23:59 today, 3,000 naira, 0% commission">
+    <div className="ticket" role="img" aria-label={`What a day ticket for a car looks like: valid until 23:59 today, ${naira(price)}, 0% commission`}>
       <div className="t-main">
         <div className="t-top">
           <span className="t-brand">maza-maza</span>
@@ -42,7 +44,7 @@ export function DayTicket() {
       <div className="t-stub">
         <span className="t-paid">PAID</span>
         <span className="t-price">
-          <strong>₦3,000</strong>
+          <strong>{naira(price)}</strong>
           <span>for today</span>
         </span>
         <span className="barcode" />

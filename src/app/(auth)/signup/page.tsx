@@ -1,5 +1,5 @@
-import { ChoiceScreen } from "@/components/auth/choice-screen";
+import { RoleScreen } from "@/components/auth/role-screen";
 
 export default function SignupPage() {
-  return <ChoiceScreen intent="signup" />;
+  return <RoleScreen />;
 }

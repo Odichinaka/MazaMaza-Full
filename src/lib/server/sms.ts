@@ -1,7 +1,7 @@
 // Texts sent by our server: SOS alerts, and login codes when NEXT_PUBLIC_SMS_PROVIDER=bulksms.
 // They go through eBulkSMS (./ebulksms.ts) when EBULKSMS_USERNAME and EBULKSMS_API_KEY are set, otherwise through
-// BulkSMSNigeria (API v2). With no BULKSMSNIGERIA_API_TOKEN (local development), nothing
-// is sent: the caller gets the message back to show on screen. Production refuses to run without either.
+// BulkSMSNigeria (API v2). Without either, or with their sandbox on, no text
+// is sent: on a developer's computer the code shows on screen instead, and the public site refuses.
 //
 //   POST https://www.bulksmsnigeria.com/api/v2/sms   Authorization: Bearer <token>
 //   { from, to: "2348030000000", body, gateway, append_sender }
@@ -25,6 +25,8 @@ export function smsConfig() {
   const ebulk = ebulkAccount(process.env);
   if (production && !token && !ebulk) throw new HttpError(503, "Text messages aren't set up yet (no eBulkSMS or BulkSMSNigeria key).");
   const sandbox = process.env.BULKSMSNIGERIA_SANDBOX === "1";
+  // The sandbox answers "sent" without texting anybody.
+  if (production && sandbox && !ebulk) throw new HttpError(503, "Text messages aren't set up yet (BULKSMSNIGERIA_SANDBOX is on).");
   return {
     ebulk,
     token,
@@ -39,8 +41,8 @@ export function smsConfig() {
 
 export interface SmsResult {
   sent: boolean;
-  /** Only when simulated: what would have been texted, so development can show it. */
-  simulated?: string;
+  /** Only when no text went out: what it would have said, so development can show it. */
+  unsent?: string;
   messageId?: string | null;
 }
 
@@ -80,8 +82,8 @@ export async function sendSms(to: string, body: string): Promise<SmsResult> {
   const { ebulk, token, baseUrl, sender, gateway, sandbox } = smsConfig();
   if (ebulk) return sendThroughEbulk(ebulk, to, body);
   if (!token) {
-    console.log(`[sms simulator] to ${to}: ${body}`);
-    return { sent: false, simulated: body };
+    console.log(`[sms not sent] to ${to}: ${body}`);
+    return { sent: false, unsent: body };
   }
   let res: Response;
   try {
@@ -119,7 +121,7 @@ export async function sendSms(to: string, body: string): Promise<SmsResult> {
   }
   if (data.data?.route_notice) console.warn(`BulkSMSNigeria route notice: ${data.data.route_notice}`);
   if (sandbox) console.log(`[sms sandbox] to ${to}: ${body}`);
-  return { sent: true, messageId: data.data?.message_id ?? data.data?.id ?? null, simulated: sandbox ? body : undefined };
+  return { sent: !sandbox, messageId: data.data?.message_id ?? data.data?.id ?? null, unsent: sandbox ? body : undefined };
 }
 
 /**

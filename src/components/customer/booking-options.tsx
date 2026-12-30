@@ -2,9 +2,12 @@
 
 import { Bus, CalendarClock, Car, CarFront, CarTaxiFront, ChevronRight, Plane, Zap } from "lucide-react";
 import Link from "next/link";
-import { Segmented } from "@/components/ui/controls";
-import { MIN_LEAD_MIN, toInputValue, fromInputValue } from "@/lib/airport";
-import { clock, dayLabel, naira } from "@/lib/format";
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Chip } from "@/components/ui/controls";
+import { Sheet } from "@/components/ui/sheet";
+import { MIN_LEAD_MIN, fromInputValue } from "@/lib/airport";
+import { clock, dayLabel, lagosDate, naira } from "@/lib/format";
 import { estimateTrip, fareSettings, quoteFare, touchesAirport, type RouteSize } from "@/lib/pricing";
 import { RIDE_CLASS_ORDER, RIDE_CLASSES } from "@/lib/ride-classes";
 import { place } from "@/lib/data/places";
@@ -51,44 +54,87 @@ export function ClassPicker({ route, a, b, at, value, onChange }: { route: Route
   );
 }
 
-/** Ride now, or book a pickup time up to a week ahead. */
-export function WhenPicker({ value, onChange, now }: { value: number | null; onChange: (t: number | null) => void; now: number }) {
-  const min = now + MIN_LEAD_MIN * MIN;
-  const max = now + 7 * 24 * 60 * MIN;
-  const clamp = (t: number) => Math.min(max, Math.max(min, t));
-  const inAnHour = Math.ceil((now + 60 * MIN) / (5 * MIN)) * 5 * MIN;
+const STEP = 15 * MIN;
+const DAY = 24 * 60 * MIN;
+const roundUp = (t: number, step: number) => Math.ceil(t / step) * step;
+
+/** When the pickup is, in words: one row that says it, and a sheet to change it. */
+export function WhenPicker({ value, onChange, now, hint }: { value: number | null; onChange: (t: number | null) => void; now: number; hint: string }) {
+  const [open, setOpen] = useState(false);
+  const Icon = value === null ? Zap : CalendarClock;
   return (
-    <div className="grid gap-2">
-      <Segmented<"now" | "later">
-        label="When"
-        value={value === null ? "now" : "later"}
-        onChange={(v) => onChange(v === "now" ? null : clamp(inAnHour))}
-        options={[
-          { value: "now", label: <><Zap size={16} aria-hidden /> Now</> },
-          { value: "later", label: <><CalendarClock size={16} aria-hidden /> Schedule</> },
-        ]}
-      />
-      {value !== null && (
-        <label className="grid gap-1 text-[0.85rem] font-bold">
-          Pickup time
-          <input
-            type="datetime-local"
-            value={toInputValue(value)}
-            min={toInputValue(min)}
-            max={toInputValue(max)}
-            step={300}
-            onChange={(e) => {
-              const t = fromInputValue(e.target.value);
-              if (Number.isFinite(t)) onChange(clamp(t));
-            }}
-            className="min-h-11 rounded-xl border-[1.5px] border-line bg-surface px-3 font-semibold outline-none focus:border-brand"
-          />
-          <small className="font-normal text-muted">
-            {dayLabel(value)} at {clock(value)}. Drivers can accept now; we&apos;ll remind you both before.
-          </small>
-        </label>
+    <>
+      <button type="button" onClick={() => setOpen(true)} className="flex min-h-[56px] items-center gap-3 rounded-[18px] border-[1.5px] border-line bg-surface py-2 pr-2.5 pl-3 text-left hover:border-ink">
+        <span className={`grid size-9 flex-none place-items-center rounded-full ${value === null ? "bg-surface-2" : "bg-danfo text-on-danfo"}`}>
+          <Icon size={18} aria-hidden />
+        </span>
+        <span className="min-w-0 flex-1">
+          <b className="block text-[0.95rem] leading-tight">{value === null ? "Pick up now" : `${dayName(value, now)}, ${clock(value)}`}</b>
+          <small className="block text-[0.76rem] leading-snug text-muted">{value === null ? hint : "Drivers can accept now. We'll remind you both."}</small>
+        </span>
+        <span className="flex-none rounded-full bg-surface-2 px-3 py-1.5 text-[0.8rem] font-bold">{value === null ? "Schedule" : "Change"}</span>
+      </button>
+      {open && (
+        <WhenSheet
+          value={value}
+          now={now}
+          onClose={() => setOpen(false)}
+          onPick={(t) => {
+            onChange(t);
+            setOpen(false);
+          }}
+        />
       )}
-    </div>
+    </>
+  );
+}
+
+const dayName = (t: number, now: number) => (lagosDate(t) === lagosDate(now) ? "Today" : lagosDate(t) === lagosDate(now + DAY) ? "Tomorrow" : dayLabel(t));
+
+/** Pick a day, then a time, up to a week ahead. */
+function WhenSheet({ value, now: opened, onClose, onPick }: { value: number | null; now: number; onClose: () => void; onPick: (t: number | null) => void }) {
+  // Times shouldn't shift while someone's choosing, so the clock stops when the sheet opens.
+  const [now] = useState(opened);
+  const min = roundUp(now + MIN_LEAD_MIN * MIN, STEP);
+  const max = now + 7 * DAY;
+  const [at, setAt] = useState(() => Math.min(max, Math.max(min, value ?? roundUp(now + 60 * MIN, STEP))));
+  const dayStart = (t: number) => fromInputValue(`${lagosDate(t)}T00:00`);
+  const days = Array.from({ length: 8 }, (_, i) => dayStart(now) + i * DAY).filter((d) => d + DAY > min && d < max);
+  const start = dayStart(at);
+  const times = Array.from({ length: DAY / STEP }, (_, i) => start + i * STEP).filter((t) => t >= min && t <= max);
+  // A time worked out from a flight may sit between the quarter hours.
+  if (!times.includes(at)) times.push(at);
+  times.sort((x, y) => x - y);
+  const chooseDay = (d: number) => setAt(Math.min(max, Math.max(min, d + (at - start))));
+
+  return (
+    <Sheet open onClose={onClose} title="When should we pick you up?">
+      <div role="group" aria-label="Day" className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4">
+        {days.map((d) => (
+          <Chip key={d} on={d === start} onClick={() => chooseDay(d)} className="min-h-11 flex-none px-4">
+            {dayName(d, now)}
+          </Chip>
+        ))}
+      </div>
+      <label className="grid gap-1.5 text-[0.85rem] font-bold">
+        Time
+        <select value={at} onChange={(e) => setAt(Number(e.target.value))} className="tabular min-h-[56px] rounded-2xl border-[1.5px] border-line bg-surface px-4 font-display text-[1.3rem] font-bold outline-none focus:border-brand">
+          {times.map((t) => (
+            <option key={t} value={t}>
+              {clock(t)}
+            </option>
+          ))}
+        </select>
+      </label>
+      <Button size="lg" block onClick={() => onPick(at)}>
+        Pick up {dayName(at, now) === "Today" || dayName(at, now) === "Tomorrow" ? dayName(at, now).toLowerCase() : dayName(at, now)} at {clock(at)}
+      </Button>
+      {value !== null && (
+        <Button variant="ghost" size="lg" block onClick={() => onPick(null)}>
+          Pick up now instead
+        </Button>
+      )}
+    </Sheet>
   );
 }
 

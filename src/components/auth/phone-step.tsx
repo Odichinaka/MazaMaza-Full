@@ -4,10 +4,11 @@ import { ChevronDown, MessageSquareText } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Sheet } from "@/components/ui/sheet";
-import { CLOUD, RECAPTCHA_ID, SMS_PROVIDER } from "@/lib/firebase/env";
+import { RECAPTCHA_ID, SMS_PROVIDER } from "@/lib/firebase/env";
 import { fullPhone, isMobile, localDigits, spacedDigits } from "@/lib/phone";
 import { AuthStep, DEV_CODE_KEY, NigeriaFlag, PHONE_KEY, PillButton, removeSession, writeSession } from "./auth-parts";
-import { FLOWS, type AuthIntent } from "./flows";
+import { FLOWS, startPath, type AuthIntent } from "./flows";
+import { RoleBadge } from "./roles";
 
 export function PhoneStep({ intent }: { intent: AuthIntent }) {
   const router = useRouter();
@@ -23,20 +24,18 @@ export function PhoneStep({ intent }: { intent: AuthIntent }) {
   const submit = async () => {
     if (!ok || sending) return;
     const phone = fullPhone(digits);
-    if (CLOUD) {
-      // Firebase or our server (BulkSMSNigeria) texts the code. Without an SMS key (development) the server hands it back.
-      setSending(true);
-      setError("");
-      try {
-        const { sendCode } = await import("@/lib/firebase/auth");
-        const { devCode } = await sendCode(phone);
-        if (devCode) writeSession(DEV_CODE_KEY, devCode);
-        else removeSession(DEV_CODE_KEY);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "We couldn't send your code. Try again.");
-        setSending(false);
-        return;
-      }
+    // Firebase or our server (BulkSMSNigeria) texts the code. Without an SMS key (development) the server hands it back.
+    setSending(true);
+    setError("");
+    try {
+      const { sendCode } = await import("@/lib/firebase/auth");
+      const { devCode } = await sendCode(phone);
+      if (devCode) writeSession(DEV_CODE_KEY, devCode);
+      else removeSession(DEV_CODE_KEY);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "We couldn't send your code. Try again.");
+      setSending(false);
+      return;
     }
     writeSession(PHONE_KEY, phone);
     router.push(flow.verify);
@@ -45,7 +44,8 @@ export function PhoneStep({ intent }: { intent: AuthIntent }) {
   return (
     <AuthStep
       title="Enter your number"
-      back={flow.start}
+      badge={intent === "signup" && <RoleBadge />}
+      back={startPath(intent)}
       footer={
         <PillButton disabled={!ok || sending} onClick={() => void submit()}>
           {sending ? "Sending code…" : "Continue"}
@@ -95,7 +95,7 @@ export function PhoneStep({ intent }: { intent: AuthIntent }) {
         </p>
       )}
       {/* Firebase's invisible "not a robot" check attaches here when it sends the code. */}
-      {CLOUD && SMS_PROVIDER === "firebase" && <div id={RECAPTCHA_ID} />}
+      {SMS_PROVIDER === "firebase" && <div id={RECAPTCHA_ID} />}
 
       <Sheet open={learn} onClose={() => setLearn(false)} title="About your code">
         <p className="text-[0.95rem]">

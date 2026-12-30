@@ -284,6 +284,8 @@ body {
   to { transform: scale(3.2); opacity: 0; }
 }
 .maplibregl-ctrl-attrib { font-family: var(--font-sans); font-size: 10px; }
+/* On phones the panel's rounded top covers the last 22px of the map. The map's credit has to stay readable. */
+@media (max-width: 1023px) { .under-panel .maplibregl-ctrl-bottom-right { bottom: 18px; } }
 
 /* The notification bell swings once when something new arrives */
 .bell-swing {

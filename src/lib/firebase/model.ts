@@ -1,6 +1,6 @@
 // How the app's records are stored in Firestore (see docs/data-model.md). Shared by the browser and the server.
 //
-// The screens think in "me" and "bot" (the signed-in person versus everyone else). Firestore stores real user
+// The screens think in "me" and "other" (the signed-in person versus everyone else). Firestore stores real user
 // ids instead, so a record reads as "me" on one phone and as someone else on the other.
 
 import { geohashForLocation } from "geofire-common";
@@ -17,6 +17,7 @@ import type {
   Place,
   Report,
   RideRequest,
+  Role,
   SavedPlace,
   Source,
   Trip,
@@ -35,6 +36,7 @@ export const COL = {
   liveShares: "liveShares",
   payments: "payments",
   config: "config",
+  driverFiles: "driverFiles",
 } as const;
 
 export const SETTINGS_DOC = "settings";
@@ -80,13 +82,24 @@ export interface ApplicationDoc extends Omit<DriverApplication, "isMe"> {
   uid: string;
 }
 
+/** A driver's document, with its bytes in a `parts` subcollection. Server only (lib/server/documents.ts). */
+export interface FileDoc {
+  uid: string;
+  key: string;
+  type: "image/jpeg" | "application/pdf";
+  size: number;
+  parts: number;
+  uploadedAt: number;
+}
+
 export interface UserDoc {
   name: string;
   short: string;
-  rating: number;
   email: string;
   phone: string;
-  faceVerifiedAt?: number;
+  /** What they registered as. */
+  role?: Role;
+  faceCheckedAt?: number;
   contacts: EmergencyContact[];
   savedPlaces: SavedPlace[];
   lastOffers: Record<string, number>;
@@ -108,7 +121,7 @@ export interface PaymentDoc {
   uid: string;
   amount: number;
   method: "card" | "transfer" | "ussd";
-  provider: "paystack" | "simulator";
+  provider: "paystack";
   status: "PENDING" | "PAID" | "FAILED" | "REVERSED" | "REVIEW";
   createdAt: number;
   updatedAt: number;
@@ -122,7 +135,7 @@ export interface PaymentDoc {
 export type WalletEntryDoc = WalletEntry & { reference?: string };
 export type TicketDoc = DayTicket;
 
-const src = (uid: string, me: string): Source => (uid === me ? "me" : "bot");
+const src = (uid: string, me: string): Source => (uid === me ? "me" : "other");
 
 /** Removes keys whose value is undefined; Firestore won't store them. */
 export function clean<T extends object>(o: T): T {
@@ -177,7 +190,7 @@ export function decodeApplication(d: ApplicationDoc, me: string): DriverApplicat
 }
 
 export function decodeReport(d: ReportDoc): Report {
-  return omit(d, "fromUid");
+  return d;
 }
 
 export function decodeLiveShare(d: LiveShareDoc): LiveShare {

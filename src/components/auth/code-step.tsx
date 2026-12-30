@@ -3,12 +3,13 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useNow } from "@/hooks/use-now";
-import { CLOUD, RECAPTCHA_ID, SMS_PROVIDER, SMS_SENDER_NAME } from "@/lib/firebase/env";
+import { RECAPTCHA_ID, SMS_PROVIDER, SMS_SENDER_NAME } from "@/lib/firebase/env";
 import { useStore } from "@/lib/store";
 import { toast } from "@/lib/toasts";
 import { AuthStep, DEV_CODE_KEY, PHONE_KEY, PillButton, readSession, removeSession, writeSession } from "./auth-parts";
 import { FLOWS, pathAfterSignIn, type AuthIntent } from "./flows";
-import { GOOGLE_ON, GoogleIcon, useGoogle } from "./google";
+import { GoogleIcon, useGoogle } from "./google";
+import { RoleBadge } from "./roles";
 
 const LENGTH = 6;
 
@@ -20,7 +21,7 @@ export function CodeStep({ intent }: { intent: AuthIntent }) {
   const [sentAt, setSentAt] = useState(() => Date.now());
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState("");
-  const [devCode, setDevCode] = useState(() => (CLOUD ? readSession(DEV_CODE_KEY) : ""));
+  const [devCode, setDevCode] = useState(() => readSession(DEV_CODE_KEY));
   const boxes = useRef<(HTMLInputElement | null)[]>([]);
   const now = useNow(1000);
   const wait = Math.max(0, 30 - Math.floor((now - sentAt) / 1000));
@@ -32,7 +33,9 @@ export function CodeStep({ intent }: { intent: AuthIntent }) {
     if (!phone) router.replace(flow.phone);
   }, [phone, router, flow.phone]);
 
+  // Locked while a code is being checked: a "wrong" answer empties the boxes, and would take newly typed digits with it.
   const setFrom = (start: number, text: string) => {
+    if (checking) return;
     const chars = text.replace(/\D/g, "").slice(0, LENGTH - start).split("");
     if (!chars.length) return;
     const next = [...code];
@@ -49,7 +52,6 @@ export function CodeStep({ intent }: { intent: AuthIntent }) {
 
   const verify = async () => {
     if (value.length !== LENGTH || checking) return;
-    if (!CLOUD) return finish();
     setChecking(true);
     setError("");
     try {
@@ -68,11 +70,6 @@ export function CodeStep({ intent }: { intent: AuthIntent }) {
   };
 
   const resend = async () => {
-    if (!CLOUD) {
-      setSentAt(Date.now());
-      toast("customer", "New code sent by SMS.");
-      return;
-    }
     setError("");
     try {
       const { sendCode } = await import("@/lib/firebase/auth");
@@ -89,6 +86,7 @@ export function CodeStep({ intent }: { intent: AuthIntent }) {
   return (
     <AuthStep
       title="Enter the code"
+      badge={intent === "signup" && <RoleBadge />}
       back={flow.phone}
       footer={
         <PillButton disabled={value.length !== LENGTH || checking} onClick={() => void verify()}>
@@ -100,7 +98,7 @@ export function CodeStep({ intent }: { intent: AuthIntent }) {
         <p className="text-[1.02rem] leading-snug">
           We sent a {LENGTH}-digit code by SMS to <b className="tabular whitespace-nowrap text-ink">{phone}</b>.
         </p>
-        {CLOUD && SMS_PROVIDER === "bulksms" && SMS_SENDER_NAME && !devCode && (
+        {SMS_PROVIDER === "bulksms" && SMS_SENDER_NAME && !devCode && (
           <p className="text-[0.9rem] leading-snug">
             It may come from <b className="font-semibold text-ink">{SMS_SENDER_NAME}</b>, the service that sends our codes.
           </p>
@@ -129,9 +127,11 @@ export function CodeStep({ intent }: { intent: AuthIntent }) {
             autoComplete={i === 0 ? "one-time-code" : "off"}
             autoFocus={i === 0}
             maxLength={LENGTH}
+            readOnly={checking}
             value={c}
             onChange={(e) => setFrom(i, e.target.value)}
             onKeyDown={(e) => {
+              if (checking) return;
               if (e.key === "Backspace" && !code[i] && i > 0) {
                 const next = [...code];
                 next[i - 1] = "";
@@ -175,26 +175,24 @@ export function CodeStep({ intent }: { intent: AuthIntent }) {
           Wrong number? Change it
         </button>
       </div>
-      {GOOGLE_ON && (
-        <div className="grid gap-3 border-t border-line pt-5">
-          <p className="text-[0.95rem] text-muted">Code not coming?</p>
-          <button
-            type="button"
-            disabled={google.busy || checking}
-            onClick={() => void google.start()}
-            className="flex min-h-13 items-center justify-center gap-3 rounded-full border-[1.5px] border-line bg-surface px-4 font-semibold transition-colors enabled:hover:border-ink disabled:opacity-60"
-          >
-            <GoogleIcon /> {google.busy ? "Opening Google…" : "Continue with Google"}
-          </button>
-          {google.error && (
-            <p role="alert" className="text-[0.9rem] font-semibold text-danger">
-              {google.error}
-            </p>
-          )}
-        </div>
-      )}
+      <div className="grid gap-3 border-t border-line pt-5">
+        <p className="text-[0.95rem] text-muted">Code not coming?</p>
+        <button
+          type="button"
+          disabled={google.busy || checking}
+          onClick={() => void google.start()}
+          className="flex min-h-13 items-center justify-center gap-3 rounded-full border-[1.5px] border-line bg-surface px-4 font-semibold transition-colors enabled:hover:border-ink disabled:opacity-60"
+        >
+          <GoogleIcon /> {google.busy ? "Opening Google…" : "Continue with Google"}
+        </button>
+        {google.error && (
+          <p role="alert" className="text-[0.9rem] font-semibold text-danger">
+            {google.error}
+          </p>
+        )}
+      </div>
       {/* For "Send a new code": Firebase's invisible "not a robot" check attaches here. */}
-      {CLOUD && SMS_PROVIDER === "firebase" && <div id={RECAPTCHA_ID} />}
+      {SMS_PROVIDER === "firebase" && <div id={RECAPTCHA_ID} />}
     </AuthStep>
   );
 }

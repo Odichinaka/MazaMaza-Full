@@ -11,7 +11,7 @@
 // The screens keep calling the same store actions in both modes; this file is the only thing that knows Firebase.
 
 import type { User } from "firebase/auth";
-import { onDisconnect, ref as rtdbRef, remove as rtdbRemove, set as rtdbSet } from "firebase/database";
+import { onDisconnect, onValue, ref as rtdbRef, remove as rtdbRemove, set as rtdbSet } from "firebase/database";
 import {
   collection,
   deleteDoc,
@@ -31,10 +31,11 @@ import {
   type Unsubscribe,
 } from "firebase/firestore";
 import { distanceBetween, geohashForLocation } from "geofire-common";
-import { DEFAULT_SETTINGS, MODE_FOR_VEHICLE } from "../config";
+import { DEFAULT_SETTINGS, MATCH_KM, MODE_FOR_VEHICLE } from "../config";
 import { place } from "../data/places";
 import { clock, firstName, naira } from "../format";
-import { onFix, type Fix } from "../location";
+import { checkPosition, onFix, startWatching, type Fix } from "../location";
+import { setSpot, type Spot } from "../spots";
 import { initialData, useStore, when, type Store } from "../store";
 import { toast } from "../toasts";
 import type { Bid, DayTicket, RideRequest, Settings, Trip, WalletEntry } from "../types";
@@ -75,10 +76,14 @@ type Coll = "requests" | "bids" | "trips" | "messages" | "reports" | "applicatio
 const COLLS: Coll[] = ["requests", "bids", "trips", "messages", "reports", "applications", "liveShares"];
 type Item = { id: string } & Record<string, unknown>;
 
-/** Drivers see offers with a pickup this close to them (when their location is known). */
-const MATCH_KM = 15;
-/** How often an online driver's position goes to the Realtime Database. */
+/** How often a working driver's position goes to the Realtime Database. */
 const GPS_EVERY_MS = 5000;
+/** With no news from the phone for this long, ask it again, so a driver parked and waiting still shows as online. */
+const GPS_QUIET_MS = 40_000;
+/** Positions vaguer than this (metres) would put the driver in the wrong place, so they aren't shared. */
+const GPS_MAX_ERROR_M = 500;
+/** Look again at which offers are near once the driver has moved this far. */
+const FEED_MOVE_KM = 0.5;
 
 interface Session {
   uid: string;
@@ -97,8 +102,17 @@ interface Session {
   settings: string | null;
   primed: Set<string>;
   feedKey: string | null;
+  /** Every open offer for the driver's vehicle, near or far, so the list can follow them as they move. */
+  feedDocs: DocumentData[];
+  feedFix: Fix | null;
+  /** Drivers on the customer's current trips, whose positions we're following. */
+  following: Map<string, Unsubscribe>;
   lastFix: Fix | null;
   lastGps: number;
+  /** Set while the latest position waits its turn to be shared. */
+  gpsTimer?: ReturnType<typeof setTimeout>;
+  /** Working when we last looked, so starting and stopping are noticed. */
+  onDuty: boolean;
   gpsLive: boolean;
   stopStore: () => void;
   stopFix: () => void;
@@ -172,6 +186,10 @@ function merge(coll: Coll) {
   });
   applyRemote({ [coll]: list } as Partial<Store>);
   s.baseline[coll] = list;
+  if (coll === "trips") {
+    refreshGps(useStore.getState());
+    followDrivers(useStore.getState());
+  }
 }
 
 type Changes = DocumentChange<DocumentData>[];
@@ -189,6 +207,10 @@ function listen(key: string, coll: Coll, q: Query, decode: (d: DocumentData) => 
         if (session !== s) return;
         const before = s.remote[coll].get(key) ?? new Map<string, Item>();
         const next = new Map<string, Item>();
+        if (key === s.feedKey) {
+          s.feedDocs = snap.docs.map((d) => d.data());
+          s.feedFix = s.lastFix;
+        }
         snap.forEach((d) => {
           const item = decode(d.data());
           if (item) next.set(d.id, item);
@@ -214,20 +236,26 @@ function unlisten(key: string, coll?: Coll) {
 
 const isRemote = (coll: Coll, id: string) => !!session && [...session.remote[coll].values()].some((m) => m.has(id));
 
-/** Offers near the driver, with the distance to each pickup worked out from their GPS. */
+/** Offers near the driver. How far each pickup is gets worked out on screen, from where they are (lib/eta.ts). */
 function decodeFeedRequest(d: DocumentData): Item | null {
   const s = session;
   if (!s) return null;
   const r = decodeRequest(d as RequestDoc, s.uid);
   if (r.source === "me") return r as unknown as Item;
   const pickup = (d as RequestDoc).pickupPlace;
-  let km = r.kmToPickup;
-  if (s.lastFix && pickup) {
-    km = Math.round(distanceBetween([s.lastFix.lat, s.lastFix.lng], [pickup.lat, pickup.lng]) * 10) / 10;
-    if (km > MATCH_KM) return null;
-  }
+  if (s.lastFix && pickup && distanceBetween([s.lastFix.lat, s.lastFix.lng], [pickup.lat, pickup.lng]) > MATCH_KM) return null;
   const expired = r.status === "open" && r.expiresAt < Date.now();
-  return { ...r, kmToPickup: km || 0.5, status: expired ? "expired" : r.status } as unknown as Item;
+  return { ...r, status: expired ? "expired" : r.status } as unknown as Item;
+}
+
+/** The driver's first position, or a move across town: offers that are now near come in, ones left behind go. */
+function followFeed(fix: Fix) {
+  const s = session;
+  if (!s?.feedKey) return;
+  if (s.feedFix && distanceBetween([s.feedFix.lat, s.feedFix.lng], [fix.lat, fix.lng]) < FEED_MOVE_KM) return;
+  s.feedFix = fix;
+  s.remote.requests.set(s.feedKey, new Map(s.feedDocs.map(decodeFeedRequest).flatMap((x) => (x ? [[x.id, x] as const] : []))));
+  merge("requests");
 }
 
 function decodeTripDoc(d: DocumentData): Item | null {
@@ -323,7 +351,7 @@ function tripEvents(changes: Changes, before: Map<string, Item>) {
     if (asDriver) {
       if (old.stage !== t.stage && t.stage === "cancelled" && t.cancelledBy === "customer") notice("driver", `${customer} cancelled the trip.`);
       if (!old.customerPaid && t.customerPaid) toast("driver", `${customer} says they've paid ${naira(t.price)}.`);
-      if (old.rating === undefined && t.rating !== undefined) toast("driver", `${customer} rated the trip ${t.rating} star${t.rating === 1 ? "" : "s"}.`);
+      if (old.rating === undefined && t.rating) toast("driver", `${customer} rated the trip ${t.rating} star${t.rating === 1 ? "" : "s"}.`);
     }
   }
 }
@@ -350,7 +378,8 @@ const userSlice = (st: Store) =>
       short: st.customer.profile.short,
       email: st.customer.email,
       phone: st.customer.phone,
-      faceVerifiedAt: st.customer.faceVerifiedAt,
+      role: st.customer.role,
+      faceCheckedAt: st.customer.faceCheckedAt,
       contacts: st.customer.contacts,
       savedPlaces: st.customer.savedPlaces,
       lastOffers: st.customer.lastOffers,
@@ -363,7 +392,6 @@ const driverSlice = (st: Store) =>
       name: st.driver.profile.name,
       short: st.driver.profile.short,
       vehicle: st.driver.profile.vehicle,
-      payout: st.driver.profile.payout,
       online: st.driver.online,
       status: st.driver.status,
     }),
@@ -380,10 +408,11 @@ function listenProfile(s: Session, resolveUser: () => void, resolveDriver: () =>
         applyRemote((st) => ({
           customer: {
             ...st.customer,
-            profile: { ...st.customer.profile, id: s.uid, name: d.name ?? "", short: d.short ?? "", rating: d.rating ?? st.customer.profile.rating },
+            profile: { ...st.customer.profile, id: s.uid, name: d.name ?? "", short: d.short ?? "" },
             email: d.email ?? "",
             phone: d.phone || st.customer.phone,
-            faceVerifiedAt: d.faceVerifiedAt,
+            role: d.role,
+            faceCheckedAt: d.faceCheckedAt,
             contacts: d.contacts ?? [],
             savedPlaces: d.savedPlaces ?? [],
             lastOffers: d.lastOffers ?? {},
@@ -413,7 +442,7 @@ function listenProfile(s: Session, resolveUser: () => void, resolveDriver: () =>
             status: d.status,
             online: d.online,
             balance: d.balance ?? 0,
-            profile: { id: s.uid, name: d.name, short: d.short, rating: d.rating ?? 5, vehicle: d.vehicle, payout: d.payout },
+            profile: { id: s.uid, name: d.name, short: d.short, rating: d.rating, ratings: d.ratings, vehicle: d.vehicle, payout: d.payout },
           },
         }));
         if (old && old.status !== d.status) {
@@ -425,6 +454,7 @@ function listenProfile(s: Session, resolveUser: () => void, resolveDriver: () =>
       s.driverSlice = driverSlice(useStore.getState());
       if (first && !d) pushDriver(useStore.getState(), true);
       refreshFeed(useStore.getState());
+      refreshGps(useStore.getState());
       resolveDriver();
     }),
   );
@@ -477,7 +507,7 @@ function pushUser(st: Store, force = false) {
   s.userSlice = next;
   if (!s.userExists) {
     s.userExists = true;
-    const fresh: UserDoc = { ...(now as unknown as UserDoc), rating: st.customer.profile.rating, contacts: st.customer.contacts, savedPlaces: st.customer.savedPlaces, lastOffers: st.customer.lastOffers, createdAt: Date.now() };
+    const fresh: UserDoc = { ...(now as unknown as UserDoc), contacts: st.customer.contacts, savedPlaces: st.customer.savedPlaces, lastOffers: st.customer.lastOffers, createdAt: Date.now() };
     save(setDoc(ref(COL.users, s.uid), clean(fresh)), "your account");
     return;
   }
@@ -495,12 +525,11 @@ function pushDriver(st: Store, first = false) {
   s.driverSlice = next;
   const target = ref(COL.drivers, s.uid);
   if (!s.driverDoc) {
-    // Only people who start the driver application (or add a payout account) get a driver record.
-    if (st.driver.status === "none" && !st.driver.profile.payout) return;
+    // Only people who start the driver application get a driver record.
+    if (st.driver.status === "none") return;
     const created: DriverDoc = {
       ...(now as unknown as DriverDoc),
       id: s.uid,
-      rating: 5,
       status: st.driver.status === "pending" ? "pending" : "none",
       online: false,
       updatedAt: Date.now(),
@@ -544,6 +573,8 @@ function refreshFeed(st: Store) {
   if (key === s.feedKey) return;
   if (s.feedKey) unlisten(s.feedKey, "requests");
   s.feedKey = key;
+  s.feedDocs = [];
+  s.feedFix = null;
   if (key) {
     listen(
       key,
@@ -553,20 +584,74 @@ function refreshFeed(st: Store) {
       feedEvents,
     );
   }
-  if (!on && s.gpsLive) {
+}
+
+const ON_THE_ROAD = ["to_pickup", "at_pickup", "on_trip"];
+
+/** Online, or driving someone right now: the times a driver's position is shared. */
+const working = (st: Store) =>
+  st.driver.status === "approved" && (st.driver.online || st.trips.some((t) => t.driverSource === "me" && ON_THE_ROAD.includes(t.stage)));
+
+/** Starts following this phone when its driver starts work (asking for location if need be), and forgets them when they stop. */
+function refreshGps(st: Store) {
+  const s = session;
+  if (!s) return;
+  const was = s.onDuty;
+  s.onDuty = working(st);
+  if (s.onDuty && !was) {
+    startWatching();
+    // Location may already have been on, with nothing new to report until they move: share where they are now.
+    if (s.lastFix && Date.now() - s.lastFix.at < 60_000) shareDriverPosition(s.lastFix);
+    checkPosition();
+  } else if (!s.onDuty && s.gpsLive) {
     s.gpsLive = false;
+    s.lastGps = 0;
     void rtdbRemove(rtdbRef(realtimeDb(), `${DRIVER_LOCATIONS}/${s.uid}`)).catch(() => {});
   }
 }
 
-/** An online driver's position, every few seconds, for live tracking and finding drivers nearby. */
+/** Follows the driver on each of the customer's trips that's under way, for the map and the arrival time. */
+function followDrivers(st: Store) {
+  const s = session;
+  if (!s) return;
+  const want = new Set(st.trips.filter((t) => t.customerSource === "me" && t.driverSource !== "me" && ON_THE_ROAD.includes(t.stage)).map((t) => t.driver.id));
+  for (const [uid, stop] of s.following) {
+    if (want.has(uid)) continue;
+    stop();
+    s.following.delete(uid);
+    setSpot(uid, null);
+  }
+  for (const uid of want) {
+    if (s.following.has(uid)) continue;
+    s.following.set(
+      uid,
+      onValue(
+        rtdbRef(realtimeDb(), `${DRIVER_LOCATIONS}/${uid}`),
+        // When they drop off (no signal, app closed), the last place we saw them stays, with its age.
+        (snap) => snap.exists() && setSpot(uid, snap.val() as Spot),
+        (err) => console.warn("Couldn't follow the driver:", err.message),
+      ),
+    );
+  }
+}
+
+/** A working driver's position, every few seconds, for live tracking and finding drivers nearby. */
 function shareDriverPosition(fix: Fix) {
   const s = session;
   if (!s) return;
   s.lastFix = fix;
-  const st = useStore.getState();
-  if (!(st.driver.online && st.driver.status === "approved") || fix.at - s.lastGps < GPS_EVERY_MS) return;
-  s.lastGps = fix.at;
+  followFeed(fix);
+  if (!working(useStore.getState()) || fix.accuracy > GPS_MAX_ERROR_M) return;
+  const wait = s.lastGps + GPS_EVERY_MS - Date.now();
+  if (wait > 0) {
+    // Too soon to send again, but don't drop it: if they stop here, no newer position would follow.
+    s.gpsTimer ??= setTimeout(() => {
+      s.gpsTimer = undefined;
+      if (session === s && s.lastFix) shareDriverPosition(s.lastFix);
+    }, wait);
+    return;
+  }
+  s.lastGps = Date.now();
   const spot = rtdbRef(realtimeDb(), `${DRIVER_LOCATIONS}/${s.uid}`);
   if (!s.gpsLive) {
     s.gpsLive = true;
@@ -715,6 +800,8 @@ function onStoreChange(st: Store, prev: Store) {
   pushSettings(st);
   pushSuspended(st, prev);
   refreshFeed(st);
+  refreshGps(st);
+  followDrivers(st);
 }
 
 /* ---------- Session ---------- */
@@ -783,8 +870,12 @@ async function begin(user: User) {
     settings: null,
     primed: new Set(),
     feedKey: null,
+    feedDocs: [],
+    feedFix: null,
+    following: new Map(),
     lastFix: null,
     lastGps: 0,
+    onDuty: false,
     gpsLive: false,
     stopStore: () => {},
     stopFix: () => {},
@@ -792,7 +883,14 @@ async function begin(user: User) {
   };
   session = s;
   s.stopStore = useStore.subscribe(onStoreChange);
-  s.stopFix = onFix(shareDriverPosition);
+  const stopFix = onFix(shareDriverPosition);
+  const checkIn = window.setInterval(() => {
+    if (working(useStore.getState()) && Date.now() - (s.lastFix?.at ?? 0) > GPS_QUIET_MS) checkPosition();
+  }, GPS_QUIET_MS / 2);
+  s.stopFix = () => {
+    stopFix();
+    window.clearInterval(checkIn);
+  };
 
   listenProfile(s, resolveUser, resolveDriver);
   const mine = (field: string) => where(field, "==", uid);
@@ -847,6 +945,10 @@ function end() {
   stopAdminData();
   s.stopStore();
   s.stopFix();
+  s.following.forEach((stop, uid) => {
+    stop();
+    setSpot(uid, null);
+  });
   if (s.gpsLive) void rtdbRemove(rtdbRef(realtimeDb(), `${DRIVER_LOCATIONS}/${s.uid}`)).catch(() => {});
 }
 

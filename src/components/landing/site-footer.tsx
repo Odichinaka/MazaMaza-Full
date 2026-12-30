@@ -11,7 +11,8 @@ const COLUMNS = [
   {
     title: "Drive",
     links: [
-      { href: "/driver/signup", label: "Start driving" },
+      { href: "/signup/driver", label: "Become a driver" },
+      { href: "/signup/rider", label: "Become a rider" },
       { href: "#drive", label: "Day tickets" },
     ],
   },

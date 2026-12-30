@@ -2,14 +2,14 @@
 
 // Timed reminders and alerts for trips: the day before and an hour before a scheduled pickup (built around the
 // flight for airport rides), the driver's "time to leave", "your driver is 2 minutes away", and "your package
-// is nearly there". Each goes out once per trip. Runs with the app's once-a-second loop for now; the backend
-// will send these as push notifications from a scheduled job.
+// is nearly there". Each goes out once per trip. Runs with the app's once-a-second loop;
+// with the app closed, the server's own reminders cover the scheduled ones (sendReminders in lib/server/push-events.ts).
 
 import { place } from "./data/places";
 import { tripTimes } from "./eta";
-import { DEMO } from "./firebase/env";
 import { clock, firstName } from "./format";
 import { knownRoute } from "./routing";
+import { tripSpot } from "./spots";
 import { useStore, when } from "./store";
 import type { Trip } from "./types";
 
@@ -37,15 +37,15 @@ export function runReminders(now: number) {
       if (t.driverSource === "me") {
         if (lead <= 60 * MIN) alert("hour-driver", "driver", `Scheduled pickup at ${clock(t.scheduledFor)}: ${firstName(t.customer.name)} at ${place(t.pickupId).name}.`);
         if (now >= leaveAt(t)) alert("leave", "driver", `Time to leave for ${firstName(t.customer.name)}'s ${clock(t.scheduledFor)} pickup. Tap Start driving.`);
-      } else if (DEMO && now >= leaveAt(t)) {
-        // Demo drivers set off on time by themselves. Real drivers tap Start driving on their own phone.
-        s.startScheduledTrip(t.id);
       }
       continue;
     }
 
     if (t.customerSource !== "me") continue;
-    const times = () => tripTimes(t, knownRoute(place(t.pickupId), place(t.dropId)), now);
+    // "Nearly there" has to be true, so it waits for a fresh position from the driver's phone.
+    const spot = tripSpot(t);
+    if (!spot || now - spot.at > 2 * MIN) continue;
+    const times = () => tripTimes(t, knownRoute(place(t.pickupId), place(t.dropId)), now, spot);
     if (t.stage === "to_pickup" && times().toPickup <= 2) {
       alert("near", "customer", `${firstName(t.driver.name)} is about 2 minutes away. Look for ${t.driver.vehicle.plate}, ${t.driver.vehicle.description}.`);
     }

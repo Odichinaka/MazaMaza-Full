@@ -9,7 +9,6 @@ import { Sheet } from "@/components/ui/sheet";
 import { useNow } from "@/hooks/use-now";
 import { MIN_TOP_UP, VEHICLE_LABEL } from "@/lib/config";
 import type { TopUpStart } from "@/lib/firebase/actions";
-import { CLOUD } from "@/lib/firebase/env";
 import { clock, dayLabel, hoursMinutes, msLeftToday, naira } from "@/lib/format";
 import { ticketPrice, todayTicket, useStore, walletBalance } from "@/lib/store";
 import { toast } from "@/lib/toasts";
@@ -111,17 +110,13 @@ export function BuyTicketSheet({ open, onClose }: { open: boolean; onClose: () =
                 onClose();
               } else toast("driver", problem);
             };
-            if (CLOUD) {
-              // The server takes the price from the wallet and issues the ticket in one go.
-              import("@/lib/firebase/actions")
-                .then(({ buyTicketOnServer }) => buyTicketOnServer())
-                .then(
-                  () => done(true),
-                  (err: Error) => done(false, err.message),
-                );
-              return;
-            }
-            setTimeout(() => done(s.buyTicket()), 700);
+            // The server takes the price from the wallet and issues the ticket in one go.
+            import("@/lib/firebase/actions")
+              .then(({ buyTicketOnServer }) => buyTicketOnServer())
+              .then(
+                () => done(true),
+                (err: Error) => done(false, err.message),
+              );
           }}
         >
           {paying ? "Buying…" : short ? "Top up wallet first" : `Pay ${naira(price)} from wallet`}
@@ -137,13 +132,11 @@ export function BuyTicketSheet({ open, onClose }: { open: boolean; onClose: () =
 
 const METHODS: { id: TopUpMethod; label: string; sub: string; icon: typeof CreditCard }[] = [
   { id: "card", label: "Debit card", sub: "Verve, Mastercard or Visa", icon: CreditCard },
-  { id: "transfer", label: "Bank transfer", sub: "To your own wallet account number", icon: Landmark },
+  { id: "transfer", label: "Bank transfer", sub: "To an account number for this payment", icon: Landmark },
   { id: "ussd", label: "USSD", sub: "No data needed", icon: Hash },
 ];
 
 export function TopUpSheet({ open, onClose, suggested = 5000 }: { open: boolean; onClose: () => void; suggested?: number }) {
-  const s = useStore();
-  const router = useRouter();
   const [amount, setAmount] = useState(suggested);
   const [method, setMethod] = useState<TopUpMethod>("card");
   const [paying, setPaying] = useState(false);
@@ -152,14 +145,6 @@ export function TopUpSheet({ open, onClose, suggested = 5000 }: { open: boolean;
 
   const finish = async () => {
     setPaying(true);
-    if (!CLOUD) {
-      setTimeout(() => {
-        s.topUp(amount, method);
-        setPaying(false);
-        onClose();
-      }, 1200);
-      return;
-    }
     try {
       const { startTopUp } = await import("@/lib/firebase/actions");
       const result = await startTopUp(amount, method);
@@ -169,22 +154,21 @@ export function TopUpSheet({ open, onClose, suggested = 5000 }: { open: boolean;
         return;
       }
       writeTopUpRef(result.reference);
-      // Paystack's checkout (or the simulator's page). It comes back to /driver/wallet?reference=…
-      if (result.checkoutUrl?.startsWith("/")) router.push(result.checkoutUrl);
-      else if (result.checkoutUrl) window.location.assign(result.checkoutUrl);
+      // Paystack's checkout. It comes back to /driver/wallet?reference=…
+      if (result.checkoutUrl) window.location.assign(result.checkoutUrl);
     } catch (err) {
       setPaying(false);
       toast("driver", err instanceof Error ? err.message : "Couldn't start the payment. Try again.");
     }
   };
 
-  /** After a bank transfer: ask Paystack whether it has arrived. Simulated transfers are marked paid first. */
+  /** After a bank transfer: ask Paystack whether it has arrived. */
   const checkTransfer = async () => {
     if (!started) return;
     setPaying(true);
     try {
       const actions = await import("@/lib/firebase/actions");
-      const result = started.provider === "simulator" ? await actions.simulatePaid(started.reference) : await actions.verifyTopUp(started.reference);
+      const result = await actions.verifyTopUp(started.reference);
       if (result.status === "PAID") {
         setStarted(null);
         onClose();
@@ -215,7 +199,7 @@ export function TopUpSheet({ open, onClose, suggested = 5000 }: { open: boolean;
           <p className="text-[0.78rem] text-muted">This account is for this one payment and closes at {clock(Date.parse(t.expiresAt))}. Your wallet is credited as soon as Paystack confirms it.</p>
         </div>
         <Button size="lg" block disabled={paying} onClick={() => void checkTransfer()}>
-          {paying ? "Checking…" : started.provider === "simulator" ? `Simulate sending ${naira(started.amount)} (test)` : `I've sent ${naira(started.amount)}`}
+          {paying ? "Checking…" : `I've sent ${naira(started.amount)}`}
         </Button>
       </Sheet>
     );
@@ -249,20 +233,12 @@ export function TopUpSheet({ open, onClose, suggested = 5000 }: { open: boolean;
           </button>
         ))}
       </div>
-      {method === "transfer" && CLOUD && (
+      {method === "transfer" && (
         <p className="rounded-2xl border-[1.5px] border-dashed border-muted p-3 text-[0.86rem]">Paystack opens an account number for this payment. Transfer to it from any bank app and your wallet is credited automatically.</p>
-      )}
-      {method === "transfer" && !CLOUD && (
-        <div className="grid gap-1 rounded-2xl border-[1.5px] border-dashed border-muted p-3 text-[0.86rem]">
-          <p className="kicker">Your wallet account</p>
-          <p className="tabular font-mono text-[1.15rem] font-semibold">782 000 4417</p>
-          <p>Wema Bank · MAZA-MAZA / {s.driver.profile.name.toUpperCase()}</p>
-          <p className="text-[0.78rem] text-muted">Transfers to this account credit your wallet automatically, usually within a few minutes.</p>
-        </div>
       )}
       {method === "ussd" && <p className="rounded-2xl border-[1.5px] border-dashed border-muted p-3 text-[0.86rem]">Paystack shows a code for your bank. Dial it, then approve the payment on your phone.</p>}
       <Button size="lg" block disabled={!ok || paying} onClick={() => void finish()}>
-        {paying ? "Waiting for Paystack…" : method === "transfer" ? (CLOUD ? `Get account to send ${naira(amount)}` : `I've sent ${naira(amount)}`) : `Pay ${naira(amount)} with Paystack`}
+        {paying ? "Waiting for Paystack…" : method === "transfer" ? `Get account to send ${naira(amount)}` : `Pay ${naira(amount)} with Paystack`}
       </Button>
       <p className="text-center text-[0.76rem] text-muted">Wallet credit can only be used for day tickets. Minimum top-up {naira(MIN_TOP_UP)}.</p>
     </Sheet>
@@ -279,13 +255,12 @@ const writeTopUpRef = (ref: string) => {
 };
 
 /**
- * Back from Paystack's checkout (or the simulator) at /driver/wallet?reference=…: ask the server to check the
+ * Back from Paystack's checkout at /driver/wallet?reference=…: ask the server to check the
  * payment with Paystack. The wallet updates live once it's credited, with its own notification.
  */
 export function TopUpReturn() {
   const router = useRouter();
   useEffect(() => {
-    if (!CLOUD) return;
     const params = new URLSearchParams(window.location.search);
     let saved: string | null = null;
     try {

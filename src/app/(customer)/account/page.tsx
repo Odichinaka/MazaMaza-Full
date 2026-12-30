@@ -31,7 +31,7 @@ export default function AccountPage() {
         <div className="min-w-0 flex-1">
           <p className="font-bold">{p.name}</p>
           <p className="text-[0.84rem] text-muted">
-            {s.customer.phone} · {trips ? `★ ${p.rating.toFixed(1)} · ${trips} ${trips === 1 ? "trip" : "trips"}` : "New passenger"}
+            {s.customer.phone} · {trips ? `${trips} ${trips === 1 ? "trip" : "trips"}` : "New passenger"}
           </p>
         </div>
         <ChevronRight size={18} className="text-muted" aria-hidden />

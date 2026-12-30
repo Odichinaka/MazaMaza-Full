@@ -1,18 +1,18 @@
 "use client";
 
-import { ChevronLeft, FileText, ImageOff } from "lucide-react";
+import { ChevronLeft } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { AdminPage } from "@/components/admin/admin-shell";
+import { DocumentTile } from "@/components/admin/document-tile";
 import { Button } from "@/components/ui/button";
 import { Pill } from "@/components/ui/display";
 import { VEHICLE_LABEL } from "@/lib/config";
-import { capitalise, clock, dayLabel } from "@/lib/format";
+import { docStatus, isFile } from "@/lib/documents";
+import { capitalise, clock, dayLabel, firstName } from "@/lib/format";
 import { useStore } from "@/lib/store";
 import { toast } from "@/lib/toasts";
-
-const DOC_TONE = { missing: "lost", uploaded: "counter", verified: "accept", rejected: "lost" } as const;
 
 export default function ApplicationReview() {
   const { id } = useParams<{ id: string }>();
@@ -20,6 +20,9 @@ export default function ApplicationReview() {
   const a = s.applications.find((x) => x.id === id);
   const [note, setNote] = useState("");
   const [rejecting, setRejecting] = useState(false);
+  // Which files the server really has. The application's own word isn't enough to approve someone on.
+  const [there, setThere] = useState<Record<string, boolean>>({});
+  const onSeen = useCallback((key: string, ok: boolean) => setThere((t) => ({ ...t, [key]: ok })), []);
 
   if (!a) {
     return (
@@ -30,7 +33,8 @@ export default function ApplicationReview() {
       </AdminPage>
     );
   }
-  const missing = a.documents.some((d) => d.status === "missing");
+  const lacking = a.documents.filter((d) => docStatus(d) === "missing" || (isFile(d.key) && there[d.key] === false));
+  const checking = a.documents.some((d) => isFile(d.key) && there[d.key] === undefined);
 
   return (
     <AdminPage
@@ -50,18 +54,7 @@ export default function ApplicationReview() {
           <h2 className="font-bold">Documents</h2>
           <ul className="grid gap-2 sm:grid-cols-2">
             {a.documents.map((d) => (
-              <li key={d.key} className="grid gap-2 rounded-2xl border-[1.5px] border-line bg-surface p-3">
-                <div className="grid aspect-[4/3] max-w-full place-items-center rounded-xl bg-surface-2 text-muted">
-                  {d.status === "missing" ? <ImageOff size={28} aria-hidden /> : <FileText size={28} aria-hidden />}
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="min-w-0">
-                    <b className="block text-[0.9rem]">{d.label}</b>
-                    <small className="block truncate text-[0.76rem] text-muted">{d.fileName ?? "Not uploaded"}</small>
-                  </span>
-                  <Pill tone={DOC_TONE[d.status]}>{d.status === "uploaded" ? "To check" : d.status}</Pill>
-                </div>
-              </li>
+              <DocumentTile key={d.key} uid={a.id} doc={d} onSeen={onSeen} />
             ))}
           </ul>
         </section>
@@ -70,6 +63,8 @@ export default function ApplicationReview() {
           <dl className="divide-y divide-line rounded-2xl border-[1.5px] border-line bg-surface">
             {[
               ["Phone", a.phone],
+              ["NIN", a.nin ?? "Not recorded"],
+              ["Licence number", a.licence ?? "Not recorded"],
               ["Vehicle", capitalise(a.vehicle)],
               ["Plate", a.plate],
               ["Guarantor", `${a.guarantor.name} (${a.guarantor.relationship})`],
@@ -82,7 +77,7 @@ export default function ApplicationReview() {
             ))}
           </dl>
           <ul className="grid gap-1.5 rounded-2xl bg-surface-2 p-3.5 text-[0.86rem]">
-            <li>☐ NIN matches the name on the licence</li>
+            <li>☐ NIN slip shows {a.nin ?? "their NIN"}, and the same name as the licence</li>
             <li>☐ Licence class fits the vehicle ({a.vehicleType === "bike" ? "Class A" : "Class B"})</li>
             <li>☐ Plate in the photo matches {a.plate}</li>
             <li>☐ Guarantor called and confirmed</li>
@@ -91,7 +86,7 @@ export default function ApplicationReview() {
           {a.status === "pending" && !rejecting && (
             <div className="flex flex-wrap gap-2">
               <Button
-                disabled={missing}
+                disabled={lacking.length > 0 || checking}
                 onClick={() => {
                   s.reviewApplication(a.id, "approved");
                   toast("admin", `${a.name} is approved and can buy a day ticket.`);
@@ -104,7 +99,11 @@ export default function ApplicationReview() {
               </Button>
             </div>
           )}
-          {missing && a.status === "pending" && <p className="text-[0.8rem] text-lost">A document is missing, so this can&apos;t be approved yet.</p>}
+          {lacking.length > 0 && a.status === "pending" && (
+            <p className="text-[0.8rem] text-lost">
+              {`Not uploaded: ${lacking.map((d) => d.label).join(", ")}. This can't be approved yet. ${firstName(a.name)} can add ${lacking.length === 1 ? "it" : "them"} from their driver screen.`}
+            </p>
+          )}
           {rejecting && (
             <form
               className="grid gap-2"

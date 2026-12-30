@@ -43,6 +43,8 @@ export function BellLink({ audience, dark = false, chip = false }: { audience: S
 /** Top of both Account tabs: which mode you're in, and the way to the other one. */
 export function ModeSwitchCard({ current }: { current: Side }) {
   const status = useStore((s) => s.driver.status);
+  const role = useStore((s) => s.customer.role);
+  const unfinished = status === "none" && (role === "driver" || role === "rider");
   const router = useRouter();
   if (current === "driver") {
     return (
@@ -65,7 +67,9 @@ export function ModeSwitchCard({ current }: { current: Side }) {
         ? "Your application is being checked"
         : status === "rejected"
           ? "Your application needs changes"
-          : "Buy a day ticket on the days you work. Keep every fare.";
+          : unfinished
+            ? "Send your papers and we'll check them."
+            : "Buy a day ticket on the days you work. Keep every fare.";
   return (
     <button
       type="button"
@@ -76,7 +80,7 @@ export function ModeSwitchCard({ current }: { current: Side }) {
         <Car size={22} aria-hidden />
       </span>
       <span className="min-w-0 flex-1">
-        <b className="block">{status === "none" ? "Drive or ride with Maza-Maza" : "Switch to driver mode"}</b>
+        <b className="block">{unfinished ? `Finish your ${role} application` : status === "none" ? "Drive or ride with Maza-Maza" : role === "rider" ? "Switch to rider mode" : "Switch to driver mode"}</b>
         <small className="text-[0.84rem] text-on-hero-muted">{sub}</small>
       </span>
       <ChevronRight size={20} aria-hidden />
@@ -162,9 +166,9 @@ export function ShareTripButton({ trip }: { trip: Trip }) {
   const send = trip.mode === "send";
   const share = async () => {
     const url = `${window.location.origin}/share/${trip.id}`;
-    // Deliveries go to the receiver: they see when it arrives and can chat with the rider and the sender.
+    // Deliveries go to the receiver: they see where the rider is and when it arrives.
     const text = send
-      ? `${firstName(trip.customer.name)} sent you a package with Maza-Maza. See when it arrives and chat with the rider:`
+      ? `${firstName(trip.customer.name)} sent you a package with Maza-Maza. See where the rider is and when it arrives:`
       : `I'm on a Maza-Maza trip with ${trip.driver.short} (${trip.driver.vehicle.plate}). Follow it live:`;
     try {
       if (navigator.share) {

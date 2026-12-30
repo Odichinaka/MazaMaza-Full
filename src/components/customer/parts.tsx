@@ -1,9 +1,8 @@
 "use client";
 
-import { Bike, Car } from "lucide-react";
+import { Car, Package } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
-import { Segmented } from "@/components/ui/controls";
 import { Avatar, Pill, Stars } from "@/components/ui/display";
 import { capitalise, clock, firstName, naira } from "@/lib/format";
 import { place } from "@/lib/data/places";
@@ -12,32 +11,44 @@ import { quoteFor } from "@/lib/quotes";
 import { activeCustomerTrip, openCustomerRequest, placeName, useStore } from "@/lib/store";
 import type { Bid, Mode } from "@/lib/types";
 
+function changeMode(m: Mode) {
+  const { customer, settings, setDraft } = useStore.getState();
+  const { pickupId, dropId, offer, mode } = customer.draft;
+  if (m === mode) return;
+  // If the offer is still the recommended fare, follow it to the new service (bikes cost less than cars).
+  let next = offer;
+  if (dropId) {
+    const at = Date.now();
+    const quote = (x: Mode) => quoteFor(place(pickupId), place(dropId), x, at, settings).recommended;
+    if (offer === quote(mode)) next = quote(m);
+  }
+  setDraft({ mode: m, notes: [], offer: next });
+}
+
+const SERVICES = [
+  { mode: "ride", icon: Car, label: "Ride", sub: "Go by car" },
+  { mode: "send", icon: Package, label: "Send", sub: "Parcel by bike" },
+] as const;
+
+/** The main choice on the booking screens, so it stands out from the settings under it. */
 export function ModeSwitch() {
   const mode = useStore((s) => s.customer.draft.mode);
-  const setDraft = useStore((s) => s.setDraft);
-  const change = (m: Mode) => {
-    if (m === mode) return;
-    // If the offer is still the recommended fare, follow it to the new service (bikes cost less than cars).
-    const { customer, settings } = useStore.getState();
-    const { pickupId, dropId, offer } = customer.draft;
-    let next = offer;
-    if (dropId) {
-      const at = Date.now();
-      const quote = (x: Mode) => quoteFor(place(pickupId), place(dropId), x, at, settings).recommended;
-      if (offer === quote(mode)) next = quote(m);
-    }
-    setDraft({ mode: m, notes: [], offer: next });
-  };
   return (
-    <Segmented<Mode>
-      label="Service"
-      value={mode}
-      onChange={change}
-      options={[
-        { value: "ride", label: <><Car size={18} aria-hidden /> Ride</> },
-        { value: "send", label: <><Bike size={18} aria-hidden /> Send</> },
-      ]}
-    />
+    <div role="group" aria-label="Service" className="relative grid grid-cols-2 rounded-[18px] bg-surface-2 p-1">
+      <span aria-hidden className={`absolute inset-y-1 left-1 w-[calc(50%-4px)] rounded-[14px] bg-brand transition-transform duration-200 ease-out motion-reduce:transition-none ${mode === "send" ? "translate-x-full" : ""}`} />
+      {SERVICES.map(({ mode: m, icon: Icon, label, sub }) => {
+        const on = m === mode;
+        return (
+          <button key={m} type="button" aria-pressed={on} onClick={() => changeMode(m)} className={`relative flex min-h-[56px] items-center gap-2.5 rounded-[14px] px-3.5 text-left transition-colors ${on ? "text-on-brand" : "text-ink"}`}>
+            <Icon size={24} className={`flex-none ${on ? "text-danfo dark:text-on-brand" : ""}`} aria-hidden />
+            <span className="min-w-0">
+              <b className="block text-[1rem] leading-tight">{label}</b>
+              <small className={`block truncate text-[0.74rem] leading-tight ${on ? "opacity-75" : "text-muted"}`}>{sub}</small>
+            </span>
+          </button>
+        );
+      })}
+    </div>
   );
 }
 
@@ -51,7 +62,7 @@ export function BidCard({ bid, onAccept, onDecline, scheduledFor }: { bid: Bid; 
       <Avatar name={bid.driver.name} />
       <div className="min-w-0">
         <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[0.9rem] font-bold">
-          {bid.driver.short} <Stars rating={bid.driver.rating} />
+          {bid.driver.short} <Stars of={bid.driver} />
         </p>
         <p className="text-[0.76rem] leading-snug text-muted">
           {capitalise(bid.driver.vehicle.description)} · {bid.driver.vehicle.plate}

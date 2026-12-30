@@ -20,26 +20,27 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BellLink } from "@/components/app/common";
 import { MapLayout, Panel } from "@/components/app/layout-parts";
 import { UpcomingTrips } from "@/components/customer/booking-options";
 import { ModeSwitch, ResumeBanner } from "@/components/customer/parts";
 import { Avatar } from "@/components/ui/display";
 import { MapView } from "@/components/map/map-view";
+import { useNearby } from "@/hooks/use-nearby";
 import { useNow } from "@/hooks/use-now";
 import { place } from "@/lib/data/places";
 import { firstName, naira, partOfDay } from "@/lib/format";
 import { CITY } from "@/lib/city";
-import { nearbyVehicles } from "@/lib/geo";
-import { locationProblem, pickupHere } from "@/lib/location";
+import { locationProblem, pickupHere, SHARP_M, useMyLocation } from "@/lib/location";
+import { straightKm } from "@/lib/routing";
 import { toast } from "@/lib/toasts";
 import { customerHistory, useStore } from "@/lib/store";
 import type { Mode } from "@/lib/types";
 
 const ICONS = { home: House, work: Briefcase, star: Star };
 const DAY_ICONS = { morning: Sun, afternoon: CloudSun, evening: Moon };
-const POPULAR = ["uniport", "airport", "phmall", "transamadi"];
+const PLACES_TO_TRY = ["uniport", "airport", "phmall", "transamadi"];
 
 export default function RideHome() {
   const s = useStore();
@@ -48,6 +49,7 @@ export default function RideHome() {
   const d = s.customer.draft;
   const pickup = place(d.pickupId);
   const setDraft = s.setDraft;
+  const near = useNearby(pickup, d.mode, now);
 
   // Links from the landing page carry ?mode=ride|send.
   useEffect(() => {
@@ -61,7 +63,7 @@ export default function RideHome() {
     .slice(0, 3);
   const suggestions = recent.length
     ? recent
-    : POPULAR.filter((id) => id !== d.pickupId).slice(0, 3);
+    : PLACES_TO_TRY.filter((id) => id !== d.pickupId).slice(0, 3);
   const others = s.customer.savedPlaces.filter(
     (p) => p.label !== "Home" && p.label !== "Work",
   );
@@ -81,6 +83,23 @@ export default function RideHome() {
       .finally(() => setLocating(false));
   };
 
+  // A pickup at "your location" means where you are now, not where you were last time.
+  const { fix } = useMyLocation();
+  const { addPlace } = s;
+  const moving = useRef(false);
+  const stale = pickup.id.startsWith("gps-") && !!fix && fix.accuracy <= SHARP_M && straightKm(fix, pickup) > 0.2;
+  useEffect(() => {
+    if (!stale || moving.current) return;
+    moving.current = true;
+    pickupHere()
+      .then((p) => {
+        addPlace(p);
+        setDraft({ pickupId: p.id });
+      })
+      .catch(() => {})
+      .finally(() => (moving.current = false));
+  }, [stale, addPlace, setDraft]);
+
   // Bookings from here are for now; Schedule and Airport set a time.
   const forNow = { scheduledFor: null, flight: null };
   const go = (placeId: string) => {
@@ -95,7 +114,7 @@ export default function RideHome() {
       map={
         <MapView
           pickup={pickup}
-          others={nearbyVehicles(pickup)}
+          others={near.drivers.slice(0, 8)}
           minWidth={200}
           shift={-0.1}
         />
@@ -147,7 +166,7 @@ export default function RideHome() {
             onClick={locate}
             disabled={locating}
             aria-label="Use my location as the pickup"
-            className="absolute right-3 bottom-9 z-[3] grid size-12 place-items-center rounded-full bg-surface shadow-soft hover:bg-surface-2 lg:bottom-6"
+            className="absolute right-3 bottom-14 z-[3] grid size-12 place-items-center rounded-full bg-surface shadow-soft hover:bg-surface-2 lg:bottom-6"
           >
             <LocateFixed
               size={22}
@@ -214,7 +233,7 @@ export default function RideHome() {
         )}
         <div className="grid gap-1">
           <p className="kicker">
-            {recent.length ? "Recent" : `Popular in ${CITY.name}`}
+            {recent.length ? "Recent" : `Places in ${CITY.name}`}
           </p>
           <ul>
             {suggestions.map((id) => {

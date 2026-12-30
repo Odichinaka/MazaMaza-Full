@@ -3,6 +3,7 @@
 
 import { cert, getApp, getApps, initializeApp, type App } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
+import { getDatabase } from "firebase-admin/database";
 import { getFirestore, type Firestore } from "firebase-admin/firestore";
 
 let db: Firestore | null = null;
@@ -35,17 +36,19 @@ export function publicOrigin(req: Request) {
 function adminApp(): App {
   if (getApps().length) return getApp();
   const projectId = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID;
+  const databaseURL = process.env.NEXT_PUBLIC_FIREBASE_DATABASE_URL || undefined;
   // `firebase emulators:exec` sets these, and the SDK then needs no credentials.
   const emulated = !!process.env.FIRESTORE_EMULATOR_HOST || process.env.NEXT_PUBLIC_FIREBASE_EMULATORS === "1";
   if (emulated) {
     process.env.FIRESTORE_EMULATOR_HOST ??= "127.0.0.1:8080";
     process.env.FIREBASE_AUTH_EMULATOR_HOST ??= "127.0.0.1:9099";
-    return initializeApp({ projectId });
+    process.env.FIREBASE_DATABASE_EMULATOR_HOST ??= "127.0.0.1:9000";
+    return initializeApp({ projectId, databaseURL });
   }
   const account = serviceAccount();
-  if (account) return initializeApp({ credential: cert(account), projectId });
+  if (account) return initializeApp({ credential: cert(account), projectId, databaseURL });
   // On Google Cloud (Cloud Run, App Hosting) the default credentials work without a key.
-  return initializeApp({ projectId });
+  return initializeApp({ projectId, databaseURL });
 }
 
 export function adminDb() {
@@ -56,6 +59,8 @@ export function adminDb() {
 }
 
 export const adminAuth = () => getAuth(adminApp());
+/** The Realtime Database: drivers' live positions. */
+export const adminRtdb = () => getDatabase(adminApp());
 
 export class HttpError extends Error {
   constructor(

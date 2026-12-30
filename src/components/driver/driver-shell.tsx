@@ -6,13 +6,15 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, type ReactNode } from "react";
 import { BellLink } from "@/components/app/common";
 import { BottomNav, TopNavLinks, type NavItem } from "@/components/app/layout-parts";
+import { MyDocuments } from "@/components/driver/documents";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Toggle } from "@/components/ui/controls";
 import { Avatar, Logo } from "@/components/ui/display";
 import { Toaster } from "@/components/ui/toaster";
 import { useNow } from "@/hooks/use-now";
 import { VEHICLE_LABEL } from "@/lib/config";
-import { hoursMinutes, msLeftToday, naira } from "@/lib/format";
+import { docStatus } from "@/lib/documents";
+import { hoursMinutes, msLeftToday, naira, starsText } from "@/lib/format";
 import { activeDriverTrip, ticketPrice, todayTicket, todaysDriverTrips, useStore } from "@/lib/store";
 
 const NAV: NavItem[] = [
@@ -59,9 +61,9 @@ export function DriverShell({ children }: { children: ReactNode }) {
             <Avatar name={p.name || s.customer.profile.name} dark />
             <div className="min-w-0 flex-1 lg:flex-none">
               <p className="font-bold">
-                {p.short || s.customer.profile.short} {approved && <span className="text-[0.74rem] font-semibold text-on-hero-muted">★ {p.rating.toFixed(1)}</span>}
+                {p.short || s.customer.profile.short} {approved && <span className="text-[0.74rem] font-semibold text-on-hero-muted">{starsText(p)}</span>}
               </p>
-              <p className="truncate text-[0.74rem] text-on-hero-muted">{approved ? `${VEHICLE_LABEL[p.vehicle.type]} · ${p.vehicle.plate}` : "Driver mode"}</p>
+              <p className="truncate text-[0.74rem] text-on-hero-muted">{approved ? `${VEHICLE_LABEL[p.vehicle.type]} · ${p.vehicle.plate}` : s.customer.role === "rider" ? "Rider mode" : "Driver mode"}</p>
             </div>
             <div className="hidden flex-1 justify-center lg:flex">{approved && <TopNavLinks items={NAV} />}</div>
             {approved && (ticket ? <Toggle dark on={s.driver.online} onChange={(v) => s.setOnline(v)} label={s.driver.online ? "Online" : "Offline"} /> : <span className="rounded-full bg-hero-2 px-3 py-1.5 text-[0.76rem] font-bold text-on-hero-muted">Offline</span>)}
@@ -98,13 +100,14 @@ function StatusGate() {
   const s = useStore();
   const app = s.applications.find((a) => a.isMe);
   const vehicle = app?.vehicleType ?? s.driver.profile.vehicle.type;
+  const role = s.customer.role;
   if (s.driver.status === "none") {
     return (
       <div className="mx-auto grid max-w-md gap-3 px-4 py-10 text-center">
-        <h1 className="font-display text-xl font-bold">Start driving with Maza-Maza</h1>
+        <h1 className="font-display text-xl font-bold">{role === "rider" ? "Start delivering with Maza-Maza" : "Start driving with Maza-Maza"}</h1>
         <p className="text-muted">Sign up once. Then buy a day ticket on the days you want to work and keep every fare.</p>
         <ButtonLink href="/driver/signup" size="lg">
-          Sign up to drive
+          {role === "driver" || role === "rider" ? `Finish your ${role} application` : "Sign up to drive"}
         </ButtonLink>
         <ButtonLink href="/ride" variant="ghost">
           Back to passenger mode
@@ -143,6 +146,7 @@ function StatusGate() {
           </li>
         ))}
       </ol>
+      {app?.documents.some((d) => docStatus(d) === "missing") && <MyDocuments app={app} />}
       <section aria-label="Day ticket" className="grid gap-2 rounded-[18px] border-[1.5px] border-dashed border-muted bg-surface-2 p-4">
         <div className="flex items-center justify-between gap-3">
           <h2 className="flex items-center gap-2 font-bold">

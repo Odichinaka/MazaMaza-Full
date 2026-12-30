@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { AdminPage } from "@/components/admin/admin-shell";
-import { Button } from "@/components/ui/button";
+import { useAdminView } from "@/components/admin/use-admin-view";
+import { Button, buttonClass } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/controls";
 import { Pill } from "@/components/ui/display";
 import { useNow } from "@/hooks/use-now";
@@ -23,6 +24,8 @@ const KIND: Record<ReportKind, string> = {
 export default function ReportsAdmin() {
   const s = useStore();
   const now = useNow(30_000);
+  const { customers } = useAdminView(now);
+  const phoneOf = (uid?: string) => customers.find((c) => c.id === uid)?.phone;
   const [show, setShow] = useState<"open" | "resolved">("open");
   const rows = s.reports
     .filter((r) => r.status === show)
@@ -50,6 +53,11 @@ export default function ReportsAdmin() {
               </span>
             </div>
             <p>{r.message}</p>
+            {r.kind === "sos" && (
+              <p className="text-[0.84rem] font-semibold text-lost">
+                {r.alerted ? `The alert reached ${r.alerted} ${r.alerted === 1 ? "phone or device" : "phones and devices"}.` : "The alert reached nobody. Call them now."}
+              </p>
+            )}
             {r.status === "open" && (
               <div className="flex flex-wrap gap-2">
                 <Button
@@ -61,9 +69,11 @@ export default function ReportsAdmin() {
                 >
                   Mark resolved
                 </Button>
-                <Button size="sm" variant="ghost" onClick={() => toast("admin", "Connecting you through the support line…")}>
-                  Call reporter
-                </Button>
+                {phoneOf(r.fromUid) && (
+                  <a href={`tel:+${phoneOf(r.fromUid)!.replace(/\D/g, "").replace(/^0/, "234")}`} className={buttonClass({ size: "sm", variant: "ghost" })}>
+                    Call {phoneOf(r.fromUid)}
+                  </a>
+                )}
               </div>
             )}
           </li>

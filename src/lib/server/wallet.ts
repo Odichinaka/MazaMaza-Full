@@ -20,7 +20,7 @@ import {
 } from "../firebase/model";
 import { adminDb, HttpError } from "./firebase-admin";
 import { walletCreditPush } from "./push-events";
-import { checkoutEmail, currentProvider, newReference, paymentConfig, providerNamed, type TransferAccount } from "./paystack";
+import { checkoutEmail, currentProvider, newReference, paymentConfig, type TransferAccount } from "./paystack";
 
 export const MAX_TOP_UP = 500_000;
 const TRANSFER_MINUTES = 30;
@@ -37,7 +37,7 @@ export async function getSettings(): Promise<Settings> {
 export interface TopUpStart {
   reference: string;
   amount: number;
-  provider: "paystack" | "simulator";
+  provider: "paystack";
   checkoutUrl?: string;
   transfer?: TransferAccount;
 }
@@ -103,10 +103,12 @@ export async function settlePayment(reference: string): Promise<PaymentDoc> {
   const ref = db.collection(COL.payments).doc(reference);
   const snap = await ref.get();
   if (!snap.exists) throw new HttpError(404, "We can't find that payment.");
-  const payment = snap.data() as PaymentDoc & { simPaidAt?: number };
+  const payment = snap.data() as PaymentDoc;
   if (payment.status !== "PENDING") return payment;
 
-  const result = await providerNamed(payment.provider).query(reference, payment.simPaidAt, payment.amount);
+  // Old test records from before 30 Dec 2026 have no real money behind them.
+  if (payment.provider !== "paystack") throw new HttpError(409, "That was a test payment, so there's nothing to add.");
+  const result = await currentProvider().query(reference);
   const now = Date.now();
   if (result.reference && result.reference !== reference) {
     await ref.update({ status: "REVIEW", note: `Provider answered ${reference} with ${result.reference}.`, updatedAt: now });
@@ -154,17 +156,6 @@ export async function settlePayment(reference: string): Promise<PaymentDoc> {
   return payment;
 }
 
-/** The simulator's checkout page calls this to play the part of a customer who paid. */
-export async function markSimulatedPaid(uid: string, reference: string) {
-  const ref = adminDb().collection(COL.payments).doc(reference);
-  const payment = (await ref.get()).data() as PaymentDoc | undefined;
-  if (!payment || payment.uid !== uid) throw new HttpError(404, "We can't find that payment.");
-  if (payment.provider !== "simulator") throw new HttpError(409, "Only simulated payments can be marked paid here.");
-  if (paymentConfig().production) throw new HttpError(409, "The payment simulator is off in production.");
-  await ref.update({ simPaidAt: Date.now(), updatedAt: Date.now() });
-  return settlePayment(reference);
-}
-
 /** Re-checks unfinished payments from the last day, for payments whose webhook never arrived. */
 export async function reconcilePending() {
   const since = Date.now() - 24 * 3_600_000;
@@ -181,8 +172,7 @@ export async function reconcilePending() {
 }
 
 export async function handleWebhook(rawBody: string, signature: string | null) {
-  const { secretKey } = paymentConfig();
-  if (!secretKey || !providerNamed("paystack").signatureValid(rawBody, signature)) {
+  if (!currentProvider().signatureValid(rawBody, signature)) {
     console.warn("A Paystack webhook arrived with an invalid signature and was ignored.");
     return { accepted: false };
   }
@@ -257,6 +247,11 @@ export async function acceptBid(uid: string, bidId: string, tripId: string): Pro
       if (busy.size >= 1 && (!bid.nextJob || busy.size >= 2)) throw new HttpError(409, "That driver has just taken another job. Choose someone else.");
     }
 
+    // Name, plate, stars and bank account come from our own record of the driver, not from what their phone sent.
+    const driver = (await tx.get(db.collection(COL.drivers).doc(bid.driverUid))).data() as DriverDoc | undefined;
+    if (!driver || driver.status !== "approved") throw new HttpError(409, "That driver can't take trips right now. Choose someone else.");
+    const { name, short, rating, ratings, vehicle, payout } = driver;
+
     const now = Date.now();
     const trip: TripDoc = {
       id: tripId,
@@ -264,7 +259,7 @@ export async function acceptBid(uid: string, bidId: string, tripId: string): Pro
       mode: req.mode,
       customer: req.customer,
       customerUid: req.customerUid,
-      driver: bid.driver,
+      driver: { id: bid.driverUid, name, short, rating, ratings, vehicle, payout },
       driverUid: bid.driverUid,
       members: [req.customerUid, bid.driverUid],
       pickupId: req.pickupId,

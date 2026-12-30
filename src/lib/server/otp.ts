@@ -60,7 +60,7 @@ export async function sendLoginCode(phone: string, ip: string) {
 
   const result = await sendSms(phone, `Your Maza-Maza code is ${code}. It expires in 10 minutes. Never share it with anyone, not even Maza-Maza staff.`);
   // Never hand the code back in production, even if the sandbox is switched on by mistake.
-  return { devCode: result.simulated && !smsConfig().production ? code : undefined, resendIn: RESEND_AFTER_MS / 1000 };
+  return { devCode: result.unsent && !smsConfig().production ? code : undefined, resendIn: RESEND_AFTER_MS / 1000 };
 }
 
 /** Checks a code and uses it up. Throws, with words to show, when it isn't right. */

@@ -11,13 +11,14 @@ import { ModeSwitch } from "@/components/customer/parts";
 import { Button } from "@/components/ui/button";
 import { Chip, NairaStepper } from "@/components/ui/controls";
 import { MapView } from "@/components/map/map-view";
+import { useNearby } from "@/hooks/use-nearby";
 import { useNow } from "@/hooks/use-now";
 import { useQuote } from "@/hooks/use-quote";
 import { PARCEL_TYPES, RIDE_NOTES } from "@/lib/config";
 import { place } from "@/lib/data/places";
-import { clock, dayLabel, naira } from "@/lib/format";
-import { fareSettings, minutesAway } from "@/lib/pricing";
-import { classOf } from "@/lib/ride-classes";
+import { clock, naira } from "@/lib/format";
+import { fareSettings } from "@/lib/pricing";
+import { RIDE_CLASSES, classOf } from "@/lib/ride-classes";
 import { openCustomerRequest, useStore } from "@/lib/store";
 import type { PayMethod } from "@/lib/types";
 
@@ -37,6 +38,7 @@ export default function OfferPage() {
   const q = useQuote(a, b, d.mode, at, d.mode === "ride" ? rideClass : undefined);
   const recommended = q?.quote.recommended;
   const setDraft = s.setDraft;
+  const near = useNearby(a, d.mode, now, rideClass);
 
   // The offer starts at the recommended fare, sometimes worked out before the road route has arrived. When the
   // better figure lands (or the hour's traffic changes it), follow it, unless you've changed the offer yourself.
@@ -53,9 +55,9 @@ export default function OfferPage() {
   }, [d.dropId, router]);
   if (!b || !q) return null;
 
-  // Nearby drivers are about a kilometre away until live GPS arrives.
-  const pickupMin = minutesAway(1.2, d.mode, now);
-  const startAt = scheduledFor ?? now + pickupMin * 60_000;
+  const startAt = scheduledFor ?? (near.minutes === null ? null : now + near.minutes * 60_000);
+  const driver = d.mode === "ride" ? `${RIDE_CLASSES[rideClass].label} driver` : "rider";
+  const nearText = !near.ready ? `Looking for ${driver}s near you…` : near.minutes === null ? `No ${driver}s are online near you yet` : `Nearest ${driver} is about ${near.minutes} min away`;
   const last = s.customer.lastOffers[`${d.pickupId}>${d.dropId}`];
   const ok = d.offer >= MIN_OFFER && !open;
   const toggleNote = (n: string) => s.setDraft({ notes: d.notes.includes(n) ? d.notes.filter((x) => x !== n) : [...d.notes, n] });
@@ -103,11 +105,6 @@ export default function OfferPage() {
             <h1 className="font-bold leading-snug">
               {a.name} → {b.name}
             </h1>
-            <p className="text-[0.78rem] text-muted">
-              {scheduledFor
-                ? `Pickup ${dayLabel(scheduledFor)} at ${clock(scheduledFor)}`
-                : `${d.mode === "ride" ? "Drivers" : "Riders"} nearby are about ${pickupMin} min away`}
-            </p>
           </div>
           <Link href="/ride/search" onClick={() => s.setDraft({ editing: "drop" })} className="flex-none text-[0.86rem] font-bold text-brand">
             Change
@@ -121,7 +118,7 @@ export default function OfferPage() {
         {d.flight && <FlightSummary flight={d.flight} pickupAt={scheduledFor} />}
         <TripFacts quote={q.quote} startAt={startAt} />
         <ModeSwitch />
-        <WhenPicker value={scheduledFor} onChange={(t) => setDraft({ scheduledFor: t })} now={now} />
+        <WhenPicker value={scheduledFor} onChange={(t) => setDraft({ scheduledFor: t })} now={now} hint={nearText} />
         {d.mode === "ride" && <ClassPicker route={q.route} a={a} b={b} at={at} value={rideClass} onChange={(c) => setDraft({ rideClass: c })} />}
         {d.mode === "send" && (
           <div className="grid gap-2">

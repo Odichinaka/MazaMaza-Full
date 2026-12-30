@@ -30,6 +30,21 @@ const listeners = new Set<() => void>();
 const pending = new Set<string>();
 
 const keyOf = (a: Stop, b: Stop) => `${a.id}>${b.id}`;
+
+/**
+ * A moving driver as somewhere to route from. Positions are rounded (0.001° is about 110 m), so a new route is only
+ * fetched each time they've moved that far. These routes are kept in memory, not on the device.
+ */
+export const liveStop = (p: { lat: number; lng: number }, step = 0.001): Stop => {
+  const lat = Math.round(p.lat / step) * step;
+  const lng = Math.round(p.lng / step) * step;
+  return { id: `${LIVE}${lat.toFixed(4)},${lng.toFixed(4)}`, lat, lng };
+};
+const LIVE = "live:";
+const isLive = (key: string) => key.startsWith(LIVE);
+const MAX_LIVE = 60;
+/** The last road route found towards each stop from a moving driver, used while the next one is on its way. */
+const lastLive = new Map<string, { from: Stop; route: Route }>();
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
 function load() {
@@ -44,7 +59,7 @@ function load() {
 
 function save() {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(cache));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(Object.fromEntries(Object.entries(cache ?? {}).filter(([k]) => !isLive(k)))));
   } catch {}
 }
 
@@ -70,7 +85,8 @@ export function knownRoute(a: Stop, b: Stop): Route {
   if (hit) return hit;
   const back = c[keyOf(b, a)];
   if (back) return { ...back, path: [...back.path].reverse() };
-  return estimate(a, b);
+  const near = isLive(a.id) ? lastLive.get(b.id) : undefined;
+  return near && straightKm(near.from, a) < 0.6 ? near.route : estimate(a, b);
 }
 
 /** Keeps at most about 400 points so a few hundred routes fit comfortably in local storage. */
@@ -92,8 +108,12 @@ export function requestRoute(a: Stop, b: Stop) {
     .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
     .then((r: { km: number; freeFlowMin: number; path: [number, number][] }) => {
       if (!r?.path?.length) return;
-      load()[key] = { km: round1(r.km), freeFlowMin: r.freeFlowMin, path: thin(r.path), road: true };
-      save();
+      const all = load();
+      all[key] = { km: round1(r.km), freeFlowMin: r.freeFlowMin, path: thin(r.path), road: true };
+      if (isLive(key)) {
+        lastLive.set(b.id, { from: a, route: all[key] });
+        Object.keys(all).filter(isLive).slice(0, -MAX_LIVE).forEach((k) => delete all[k]);
+      } else save();
       version++;
       listeners.forEach((l) => l());
     })
@@ -122,20 +142,4 @@ export function useRoute(a?: Stop, b?: Stop): Route | null {
     requestRoute({ id: ia, lat: +la, lng: +ga }, { id: ib, lat: +lb, lng: +gb });
   }, [from, to]);
   return a && b && a.id !== b.id ? knownRoute(a, b) : null;
-}
-
-/** A point part of the way along a route (0 = start, 1 = end), measured by distance. */
-export function pointAlong(path: [number, number][], t: number): { lat: number; lng: number } {
-  if (path.length === 1 || t <= 0) return { lng: path[0][0], lat: path[0][1] };
-  const legs = path.slice(1).map((p, i) => Math.hypot(p[0] - path[i][0], p[1] - path[i][1]));
-  let left = Math.min(1, t) * legs.reduce((s, l) => s + l, 0);
-  for (let i = 0; i < legs.length; i++) {
-    if (left <= legs[i] || i === legs.length - 1) {
-      const k = legs[i] ? Math.min(1, left / legs[i]) : 1;
-      return { lng: path[i][0] + (path[i + 1][0] - path[i][0]) * k, lat: path[i][1] + (path[i + 1][1] - path[i][1]) * k };
-    }
-    left -= legs[i];
-  }
-  const last = path[path.length - 1];
-  return { lng: last[0], lat: last[1] };
 }

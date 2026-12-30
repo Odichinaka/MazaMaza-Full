@@ -65,7 +65,7 @@ export function MapLayout({ map, children, mapSize = "mid", overlay }: { map: Re
   const h = mapSize === "tall" ? "h-[44dvh]" : mapSize === "short" ? "h-[28dvh]" : "h-[36dvh]";
   return (
     <div className="flex min-h-0 flex-1 flex-col lg:grid lg:grid-cols-[440px_minmax(0,1fr)]">
-      <div className={`relative flex-none overflow-hidden ${h} lg:order-2 lg:h-auto`}>
+      <div className={`under-panel relative flex-none overflow-hidden ${h} lg:order-2 lg:h-auto`}>
         {map}
         {overlay}
       </div>

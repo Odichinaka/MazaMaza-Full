@@ -97,7 +97,7 @@ export function ScheduledView({ trip }: { trip: Trip }) {
           <Avatar name={trip.driver.name} size="lg" />
           <div className="min-w-0 flex-1">
             <p className="flex flex-wrap items-center gap-2 font-bold">
-              {trip.driver.short} <Stars rating={trip.driver.rating} />
+              {trip.driver.short} <Stars of={trip.driver} />
             </p>
             <p className="text-[0.76rem] text-muted">
               {capitalise(trip.driver.vehicle.description)}

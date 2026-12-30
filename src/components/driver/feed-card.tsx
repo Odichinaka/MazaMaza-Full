@@ -4,11 +4,14 @@ import { CalendarClock, Plane } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Chip, NairaStepper } from "@/components/ui/controls";
-import { Avatar, Pill, RouteDots, Stars } from "@/components/ui/display";
+import { Avatar, Pill, RouteDots } from "@/components/ui/display";
 import { useQuote } from "@/hooks/use-quote";
 import { place } from "@/lib/data/places";
 import { clock, dayLabel, firstName, naira } from "@/lib/format";
-import { fareSettings, minutesAway, nextJobPrice } from "@/lib/pricing";
+import { driveToPickup, FEED_STEP } from "@/lib/eta";
+import { startWatching, useMyLocation } from "@/lib/location";
+import { fareSettings, nextJobPrice } from "@/lib/pricing";
+import { liveStop, useRoute } from "@/lib/routing";
 import { myBidFor, useStore } from "@/lib/store";
 import type { RideRequest } from "@/lib/types";
 
@@ -24,6 +27,10 @@ export function FeedCard({ req, now, nextJob }: { req: RideRequest; now: number;
   const raised = req.offer > req.firstOffer;
   const q = useQuote(a, b, req.mode);
   const fare = fareSettings(s.settings);
+  // Your drive to this pickup, by road from where you are.
+  const me = useMyLocation().fix;
+  useRoute(me ? liveStop(me, FEED_STEP) : undefined, a);
+  const drive = driveToPickup(req, now);
   const youGet = (n: number) => (nextJob ? nextJobPrice(n, fare) : n);
 
   let state: { tone: "wait" | "lost"; text: string } | null = null;
@@ -39,10 +46,17 @@ export function FeedCard({ req, now, nextJob }: { req: RideRequest; now: number;
         <Avatar name={req.customer.name} size="sm" />
         <div className="min-w-0 flex-1">
           <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[0.9rem] font-bold">
-            {req.customer.short} <Stars rating={req.customer.rating} />
+            {req.customer.short}
           </p>
           <p className="text-[0.74rem] text-muted">
-            {req.kmToPickup} km to pickup · {(nextJob?.freeInMin ?? 0) + minutesAway(req.kmToPickup, req.mode, now)} min away · pays by {req.payMethod}
+            {drive ? (
+              `${drive.km} km to pickup · ${(nextJob?.freeInMin ?? 0) + drive.minutes} min away`
+            ) : (
+              <button type="button" onClick={startWatching} className="font-bold text-ink underline">
+                Turn on location to see how far
+              </button>
+            )}{" "}
+            · pays by {req.payMethod}
           </p>
         </div>
         <div className="grid justify-items-end gap-1">

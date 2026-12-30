@@ -186,8 +186,8 @@ export const TERMS: LegalDoc = {
       id: "ratings",
       title: "Ratings and reviews",
       blocks: [
-        "Customers and drivers can rate each other after a trip and leave a short review. Keep reviews honest and respectful. We may remove reviews that are abusive, fake or share someone’s personal details.",
-        "Low ratings may lead us to review an account. You allow us to show your ratings and reviews in the app.",
+        "Customers can rate their driver or rider after a trip and leave a short review. A driver’s rating is the average of the stars customers gave. Keep reviews honest and respectful. We may remove reviews that are abusive, fake or share someone’s personal details.",
+        "Low ratings may lead us to review an account. You allow us to show your rating in the app.",
       ],
     },
     {
@@ -255,8 +255,8 @@ export const PRIVACY: LegalDoc = {
             "Face check for customers (optional): a selfie to confirm it’s really you. Face data is sensitive personal data, so we only use it with your explicit consent.",
             "Location: your precise location when you set a pickup, during trips, while drivers and riders are online, and while you share a live-location link or send an SOS. We don’t track you when the app is closed.",
             "Trips and deliveries: pickup and drop-off, route, times, offers and the agreed price, payment method (cash or transfer), vehicle class, flight number and time for airport rides, package description, and the receiver’s name and phone number.",
-            "Messages: in-app chat between customers, drivers, riders and receivers; messages to support; reports and SOS alerts.",
-            "Ratings and reviews you give and receive.",
+            "Messages: in-app chat between customers and drivers or riders; messages to support; reports and SOS alerts.",
+            "Ratings and reviews customers give, and drivers and riders receive.",
             "Payments: wallet top-ups and day-ticket purchases by drivers and riders. Paystack processes card and bank details. We receive the amount, reference and payment status, not your full card number.",
             "Emergency contacts: names and phone numbers you add. Please only add people who are happy to be contacted.",
             "Device and usage: device and browser type, IP address, settings stored on your device, notification permission, and error logs.",
@@ -296,7 +296,7 @@ export const PRIVACY: LegalDoc = {
       blocks: [
         {
           list: [
-            "Other users, only what a trip needs. Drivers and riders see the customer’s first name, rating, pickup and drop-off. Customers see the driver’s or rider’s first name, photo, rating, vehicle, plate number and live location during the trip. Receivers see the rider’s first name, vehicle, plate number, position and arrival time. Phone numbers stay private in chat.",
+            "Other users, only what a trip needs. Drivers and riders see the customer’s first name, pickup and drop-off. Customers see the driver’s or rider’s first name, rating, bank account for transfers, vehicle, plate number and live location during the trip. Receivers see the rider’s first name, vehicle, plate number, position and arrival time. Phone numbers stay private in chat.",
             "People you choose: anyone you send a trip link, live-location link or SOS message to.",
             "Service providers who work for us under contract: cloud hosting and database (Google Firebase / Google Cloud, and our server host [provider]), payments (Paystack), identity verification ([provider]), one-time codes by SMS ([provider]), maps and routing (OpenStreetMap-based services [and Google Maps]), and email ([provider]).",
             "Police, courts or regulators, when the law requires it or to protect someone’s life or safety.",

@@ -1,8 +1,8 @@
 "use client";
 
 // Notifications on the phone or computer when Maza-Maza isn't on screen, using the browser's Notification API
-// once the person allows it (the welcome step asks). On screen, the in-app toast is enough. The backend will add
-// web push through a service worker so reminders arrive with the app closed too.
+// once the person allows it (the welcome step asks). On screen, the in-app toast is enough. With the app
+// closed, the server sends web push instead (lib/server/push.ts).
 
 export function pushToDevice(title: string, href?: string) {
   if (typeof window === "undefined" || typeof Notification === "undefined") return;

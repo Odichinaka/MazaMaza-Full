@@ -1,8 +1,8 @@
 // Paystack, ported from the MBGN server (server/payments.js). Only /transaction/verify ever credits money:
 // a webhook or a customer coming back from checkout is just a prompt to ask Paystack directly.
-// With no PAYSTACK_SECRET_KEY the simulator stands in (refused in production).
+// There is no stand-in: without a PAYSTACK_SECRET_KEY nothing can be paid, and the public site needs a live one.
 
-import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { HttpError } from "./firebase-admin";
 
 export type PaymentStatus = "PENDING" | "PAID" | "FAILED" | "REVERSED";
@@ -33,11 +33,14 @@ interface InitInput {
 }
 
 export interface Provider {
-  name: "paystack" | "simulator";
+  name: "paystack";
   init(input: InitInput): Promise<{ checkoutUrl: string; providerRef: string | null }>;
   chargeTransfer(input: Omit<InitInput, "redirectUrl" | "channels"> & { expiresAt: string }): Promise<TransferAccount>;
-  /** For the simulator, `simPaidAt` comes from the payment record. */
-  query(reference: string, simPaidAt?: number, amount?: number): Promise<ProviderResult>;
+  query(reference: string): Promise<ProviderResult>;
+  /** Nigerian banks and their codes. */
+  banks(): Promise<{ name: string; code: string; active: boolean }[]>;
+  /** The name a bank has for an account number. */
+  resolveAccount(accountNumber: string, bankCode: string): Promise<{ accountName: string } | { problem: "unknown" | "unavailable" }>;
   signatureValid(rawBody: string, signature: string | null): boolean;
 }
 
@@ -46,20 +49,29 @@ const STATUSES: Record<string, PaymentStatus> = { success: "PAID", failed: "FAIL
 
 const emulated = () => !!process.env.FIRESTORE_EMULATOR_HOST || process.env.NEXT_PUBLIC_FIREBASE_EMULATORS === "1";
 
-/** Checks the Paystack settings the same way MBGN's config.js does, and says which provider to use. */
+/** The reason goes in the server log, for whoever runs the site. Drivers get plain words. */
+function notSetUp(reason: string) {
+  console.error(`Payments are off: ${reason}`);
+  return new HttpError(503, "Wallet payments aren't switched on yet, so you can't top up right now. Nothing was charged.");
+}
+
+/** The secret key, checked. Throws when payments can't be real with the settings there are. */
+export function paystackKey() {
+  const key = process.env.PAYSTACK_SECRET_KEY?.trim() ?? "";
+  if (!key) throw notSetUp("PAYSTACK_SECRET_KEY is missing.");
+  if (!/^sk_(test|live)_/.test(key)) throw notSetUp("PAYSTACK_SECRET_KEY must be the secret key, not the public one: it starts with sk_live_ (or sk_test_ on your own computer).");
+  // A test key accepts made-up cards, so on the public site it would hand out free wallet money.
+  if (live() && !key.startsWith("sk_live_")) throw notSetUp("the public site needs a live Paystack key (sk_live_…).");
+  return key;
+}
+
+const live = () => process.env.NODE_ENV === "production" && !emulated();
+
 export function paymentConfig() {
-  const secretKey = process.env.PAYSTACK_SECRET_KEY?.trim() ?? "";
-  const production = process.env.NODE_ENV === "production" && !emulated();
-  if (secretKey && !/^sk_(test|live)_/.test(secretKey)) {
-    throw new HttpError(500, "PAYSTACK_SECRET_KEY must start with sk_test_ or sk_live_.");
-  }
-  if (production && !secretKey) throw new HttpError(503, "Payments aren't set up yet (PAYSTACK_SECRET_KEY is missing).");
-  if (production && !secretKey.startsWith("sk_live_") && process.env.PAYSTACK_ALLOW_TEST_IN_PRODUCTION !== "1") {
-    throw new HttpError(503, "Production needs a live Paystack key (sk_live_…).");
-  }
+  const secretKey = paystackKey();
   const paymentEmail = process.env.PAYMENT_EMAIL?.trim() ?? "";
-  if (production && !paymentEmail) throw new HttpError(503, "PAYMENT_EMAIL must be set in production.");
-  return { secretKey, production, paymentEmail: paymentEmail || "payments@example.com" };
+  if (live() && !paymentEmail) throw notSetUp("PAYMENT_EMAIL must be set in production.");
+  return { secretKey, paymentEmail: paymentEmail || "payments@example.com" };
 }
 
 export function createPaystack(secretKey: string): Provider {
@@ -142,6 +154,24 @@ export function createPaystack(secretKey: string): Provider {
       };
     },
 
+    async banks() {
+      return call<{ name: string; code: string; active: boolean }[]>("/bank?country=nigeria&perPage=100");
+    },
+
+    async resolveAccount(accountNumber, bankCode) {
+      const res = await fetch(`${BASE_URL}/bank/resolve?account_number=${accountNumber}&bank_code=${encodeURIComponent(bankCode)}`, {
+        headers: { Authorization: `Bearer ${secretKey}` },
+        signal: AbortSignal.timeout(20_000),
+        cache: "no-store",
+      }).catch(() => null);
+      const body = (await res?.json().catch(() => null)) as { status?: boolean; message?: string; code?: string; data?: { account_name?: string } } | null;
+      if (res?.ok && body?.status && body.data?.account_name) return { accountName: body.data.account_name.trim().replace(/\s+/g, " ") };
+      console.warn(`Paystack couldn't resolve an account (${res?.status ?? "no answer"}): ${body?.message ?? "no reason given"}`);
+      // 400 and 422 are about the account itself, except Paystack's cap on real lookups with a test key.
+      const theirs = res && [400, 404, 422].includes(res.status) && !/limit|test mode/i.test(body?.message ?? "");
+      return { problem: theirs ? "unknown" : "unavailable" };
+    },
+
     // A webhook is only ever a prompt to query() Paystack directly.
     signatureValid(rawBody, signature) {
       if (!signature) return false;
@@ -152,47 +182,7 @@ export function createPaystack(secretKey: string): Provider {
   };
 }
 
-/** Stand-in used until a Paystack key is set. Its "paid" mark lives on the payment record (simPaidAt). */
-export function createSimulator(): Provider {
-  return {
-    name: "simulator",
-    async init({ reference }) {
-      return { checkoutUrl: `/pay/sim/${reference}`, providerRef: `SIM-${reference}` };
-    },
-    async chargeTransfer({ reference, expiresAt }) {
-      const accountNumber = String(createHash("sha256").update(reference).digest().readUInt32BE(0)).padStart(10, "0").slice(0, 10);
-      return { accountNumber, accountName: "MAZA-MAZA TEST", bankName: "Test bank, no real money", expiresAt };
-    },
-    async query(reference, simPaidAt, amount = 0) {
-      return {
-        reference,
-        status: simPaidAt ? "PAID" : "PENDING",
-        amountPaid: simPaidAt ? amount : 0,
-        currency: "NGN",
-        channel: "simulated",
-        providerRef: `SIM-${reference}`,
-      };
-    },
-    signatureValid: () => false,
-  };
-}
-
-/** The provider for new payments: Paystack when a key is set, otherwise the simulator. */
-export function currentProvider(): Provider {
-  const { secretKey } = paymentConfig();
-  return secretKey ? createPaystack(secretKey) : createSimulator();
-}
-
-/** The provider a payment was started with, so simulator payments still settle after a key is added. */
-export function providerNamed(name: "paystack" | "simulator"): Provider {
-  const { secretKey, production } = paymentConfig();
-  if (name === "simulator") {
-    if (production) throw new HttpError(409, "Simulated payments can't be settled in production.");
-    return createSimulator();
-  }
-  if (!secretKey) throw new HttpError(503, "PAYSTACK_SECRET_KEY is missing, so this Paystack payment can't be checked.");
-  return createPaystack(secretKey);
-}
+export const currentProvider = (): Provider => createPaystack(paystackKey());
 
 // Long and random: holding this reference is what lets someone check the payment.
 export const newReference = () => `MZ-${Date.now().toString(36).toUpperCase()}-${randomBytes(12).toString("hex").toUpperCase()}`;

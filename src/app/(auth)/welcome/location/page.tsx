@@ -4,15 +4,22 @@ import { MapPin } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { locationProblem, pickupHere } from "@/lib/location";
-import { nextWelcomeStep } from "@/components/auth/onboarding";
+import { nextWelcomeStep, useRole } from "@/components/auth/onboarding";
 import { useStore } from "@/lib/store";
 import { toast } from "@/lib/toasts";
+
+const COPY = {
+  passenger: ["Your pickup", "Drivers near you", "We use it to set your pickup and show drivers nearby. We never share it outside your trips."],
+  driver: ["Where you are", "Passengers near you", "We use it to show you passengers nearby. It's only shared while you're online or on a trip."],
+  rider: ["Where you are", "Parcels near you", "We use it to show you deliveries nearby. It's only shared while you're online or on a trip."],
+};
 
 /** Asks before the browser does, so people know why we want their location. */
 export default function LocationPermissionPage() {
   const router = useRouter();
   const s = useStore();
   const [asking, setAsking] = useState(false);
+  const [you, nearby, why] = COPY[useRole() ?? "passenger"];
 
   const done = () => {
     s.setLocationAsked();
@@ -41,14 +48,14 @@ export default function LocationPermissionPage() {
         <div className="mt-6 grid grid-cols-2 gap-4">
           <figure className="grid justify-items-center gap-2">
             <PickupDisc />
-            <figcaption className="text-[0.95rem] font-bold">Your pickup</figcaption>
+            <figcaption className="text-[0.95rem] font-bold">{you}</figcaption>
           </figure>
           <figure className="grid justify-items-center gap-2">
             <DriversDisc />
-            <figcaption className="text-[0.95rem]">Drivers near you</figcaption>
+            <figcaption className="text-[0.95rem]">{nearby}</figcaption>
           </figure>
         </div>
-        <p className="mt-4 text-[0.86rem] text-muted">We use it to set your pickup and show drivers nearby. We never share it outside your trips.</p>
+        <p className="mt-4 text-[0.86rem] text-muted">{why}</p>
         <div className="mt-4 grid">
           {[
             ["While using the app", allow],

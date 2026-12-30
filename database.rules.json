@@ -2,6 +2,7 @@
   "rules": {
     "driverLocations": {
       ".read": "auth != null",
+      ".indexOn": ["g"],
       "$uid": {
         ".write": "auth != null && auth.uid === $uid",
         ".validate": "newData.hasChildren(['lat', 'lng', 'g', 'at']) || !newData.exists()",

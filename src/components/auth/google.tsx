@@ -2,13 +2,9 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { CLOUD } from "@/lib/firebase/env";
 import { useStore } from "@/lib/store";
 import { DEV_CODE_KEY, removeSession } from "./auth-parts";
 import { pathAfterSignIn, type AuthIntent } from "./flows";
-
-/** Google sign-in is Firebase's, so there is none in demo mode. */
-export const GOOGLE_ON = CLOUD;
 
 export function GoogleIcon({ size = 20 }: { size?: number }) {
   return (
@@ -32,7 +28,6 @@ export function useGoogle(intent: AuthIntent) {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    if (!GOOGLE_ON) return;
     void import("@/lib/firebase/auth");
     void import("@/lib/firebase/sync");
   }, []);

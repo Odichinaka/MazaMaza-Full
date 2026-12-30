@@ -42,26 +42,7 @@ export const CUSTOMER_CANCEL_REASONS = [
 
 export const DRIVER_CANCEL_REASONS = ["Customer asked me to cancel", "I can't reach the pickup", "Problem with my vehicle", "Safety concern"];
 
-export const NIGERIAN_BANKS = [
-  "Access Bank",
-  "Ecobank Nigeria",
-  "Fidelity Bank",
-  "First Bank of Nigeria",
-  "First City Monument Bank (FCMB)",
-  "Guaranty Trust Bank (GTBank)",
-  "Kuda Microfinance Bank",
-  "Moniepoint Microfinance Bank",
-  "OPay",
-  "PalmPay",
-  "Polaris Bank",
-  "Providus Bank",
-  "Stanbic IBTC Bank",
-  "Sterling Bank",
-  "Union Bank",
-  "United Bank for Africa (UBA)",
-  "Wema Bank",
-  "Zenith Bank",
-];
-
 export const GOOGLE_MAPS_KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY ?? "";
+/** Drivers get offers with a pickup this close to them, in a straight line. */
+export const MATCH_KM = 15;
 export const GOOGLE_MAP_ID = process.env.NEXT_PUBLIC_GOOGLE_MAP_ID ?? "DEMO_MAP_ID";

@@ -40,7 +40,7 @@ export default function CustomersAdmin() {
           <thead className="border-b border-line">
             <tr className="kicker">
               <th className="px-4 py-3 font-semibold">Customer</th>
-              <th className="px-4 py-3 font-semibold">Rating</th>
+              <th className="px-4 py-3 font-semibold">Registered as</th>
               <th className="px-4 py-3 text-right font-semibold">Trips</th>
               <th className="px-4 py-3 text-right font-semibold">Paid to drivers</th>
               <th className="px-4 py-3 font-semibold">Last active</th>
@@ -61,7 +61,7 @@ export default function CustomersAdmin() {
                     </span>
                   </span>
                 </td>
-                <td className="px-4 py-3">★ {p.rating.toFixed(1)}</td>
+                <td className="px-4 py-3 capitalize">{p.role ?? "passenger"}</td>
                 <td className="tabular px-4 py-3 text-right font-mono">{trips}</td>
                 <td className="tabular px-4 py-3 text-right font-mono">{naira(spent)}</td>
                 <td className="px-4 py-3 text-muted">{last ? relativeTime(last, now) : "—"}</td>

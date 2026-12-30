@@ -6,6 +6,7 @@ import { firstName, naira, clock } from "../format";
 import { COL, type BidDoc, type MessageDoc, type ReportDoc, type TripDoc, type UserDoc, type ApplicationDoc } from "../firebase/model";
 import { adminDb, HttpError } from "./firebase-admin";
 import { pushToAdmins, pushToUser, type PushMessage } from "./push";
+import { countRating } from "./ratings";
 import { sendSms } from "./sms";
 
 const MIN = 60_000;
@@ -65,9 +66,10 @@ async function tripEvent(uid: string, id: string) {
     if (t.stage === "cancelled" && t.cancelledBy === "driver") await toCustomer("cancelled", `${driver} cancelled the trip`, "Send your offer again to find another driver.", "/ride");
   }
   if (uid === t.customerUid) {
+    if (t.rating) await countRating(t);
     if (t.stage === "cancelled" && t.cancelledBy === "customer") await toDriver("cancelled", `${customer} cancelled the trip`, "", "/driver");
     if (t.customerPaid) await toDriver("paid", `${customer} says they've paid ${naira(t.price)}`, "Confirm once the money is with you.");
-    if (t.rating !== undefined) await toDriver("rated", `${customer} rated the trip ${t.rating} star${t.rating === 1 ? "" : "s"}`);
+    if (t.rating) await toDriver("rated", `${customer} rated the trip ${t.rating} star${t.rating === 1 ? "" : "s"}`);
   }
 }
 
@@ -95,7 +97,10 @@ async function applicationEvent(admin: boolean, id: string) {
   if (a.status === "rejected") await send(`app:${id}:rejected:${a.note ?? ""}`, a.uid, { title: "Your application needs changes", body: a.note ?? "Open the app to see what to fix.", href: "/driver" });
 }
 
-/** SOS: text the safety team at once and alert every admin's devices. */
+/**
+ * SOS: text the safety team at once and alert every admin's devices. How many were really reached goes on the report,
+ * and the app tells the person exactly that (components/app/sos-sheet.tsx).
+ */
 async function reportEvent(uid: string, id: string) {
   const r = await load<ReportDoc>(COL.reports, id);
   if (r.fromUid !== uid) throw new HttpError(403, "Not yours.");
@@ -105,8 +110,14 @@ async function reportEvent(uid: string, id: string) {
   const text = `Maza-Maza SOS.${caller} ${r.message}`.slice(0, 600);
   const phones = (process.env.SAFETY_PHONES ?? "").split(",").map((p) => p.replace(/\D/g, "")).filter((p) => /^234\d{10}$/.test(p));
   if (!phones.length) console.error(`SOS ${id} received but SAFETY_PHONES isn't set, so no one was texted.`);
-  const results = await Promise.allSettled([phones.length ? sendSms(phones.join(","), text) : Promise.resolve(), pushToAdmins({ title: "SOS: someone needs help", body: r.message.slice(0, 160), href: "/admin/reports", tag: `sos-${id}`, urgent: true })]);
-  for (const res of results) if (res.status === "rejected") console.error(`SOS ${id} alert failed:`, res.reason);
+  const [texts, pushes] = await Promise.allSettled([
+    phones.length ? sendSms(phones.join(","), text) : Promise.resolve({ sent: false }),
+    pushToAdmins({ title: "SOS: someone needs help", body: r.message.slice(0, 160), href: "/admin/reports", tag: `sos-${id}`, urgent: true }),
+  ]);
+  for (const res of [texts, pushes]) if (res.status === "rejected") console.error(`SOS ${id} alert failed:`, res.reason);
+  const alerted = (texts.status === "fulfilled" && texts.value.sent ? phones.length : 0) + (pushes.status === "fulfilled" ? pushes.value : 0);
+  if (!alerted) console.error(`SOS ${id} reached nobody.`);
+  await adminDb().collection(COL.reports).doc(id).update({ alerted });
 }
 
 export async function handleEvent(caller: { uid: string; admin: boolean }, type: unknown, id: unknown) {

@@ -7,7 +7,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/controls";
 import { Avatar } from "@/components/ui/display";
-import { CLOUD, SMS_PROVIDER } from "@/lib/firebase/env";
+import { SMS_PROVIDER } from "@/lib/firebase/env";
 import { fullPhone, isMobile, localDigits, spacedDigits } from "@/lib/phone";
 import { useStore } from "@/lib/store";
 import { toast } from "@/lib/toasts";
@@ -36,8 +36,8 @@ export function ProfileForm({ audience }: { audience: Side }) {
   const driverName = s.driver.profile.name;
   const locked = audience === "driver";
   const nextEmail = email.trim().toLowerCase();
-  // Cloud mode: the password is linked to the email in Firebase, so moving it needs the password.
-  const needsPassword = CLOUD && !!s.customer.password && nextEmail !== s.customer.email;
+  // The password is linked to the email in Firebase, so moving it needs the password.
+  const needsPassword = !!s.customer.password && nextEmail !== s.customer.email;
   const ok = (locked ? emailOk(email) : firstName.trim().length > 0 && lastName.trim().length > 0 && emailOk(email)) && (!needsPassword || current.length > 0) && (!phoneOpen || isMobile(digits));
 
   const save = async () => {
@@ -77,7 +77,7 @@ export function ProfileForm({ audience }: { audience: Side }) {
         <div className="flex items-center gap-3">
           <Avatar name={locked ? driverName : `${firstName} ${lastName}`} size="lg" />
           <p className="text-[0.86rem] text-muted">
-            {locked ? "Customers see your first name, photo and rating." : "Drivers see your first name and rating."}
+            {locked ? "Customers see your first name and rating." : "Drivers see your first name."}
           </p>
         </div>
         {locked ? (

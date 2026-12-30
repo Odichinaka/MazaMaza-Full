@@ -37,16 +37,16 @@ export default function SafetyPage() {
         </span>
       </a>
       <section className="flex items-center gap-3 rounded-2xl border-[1.5px] border-line bg-surface p-3.5">
-        <span className={`grid size-11 flex-none place-items-center rounded-full ${s.customer.faceVerifiedAt ? "bg-accept-bg text-accept" : "bg-danfo text-on-danfo"}`}>
-          {s.customer.faceVerifiedAt ? <CircleCheck size={22} aria-hidden /> : <ScanFace size={22} aria-hidden />}
+        <span className={`grid size-11 flex-none place-items-center rounded-full ${s.customer.faceCheckedAt ? "bg-accept-bg text-accept" : "bg-danfo text-on-danfo"}`}>
+          {s.customer.faceCheckedAt ? <CircleCheck size={22} aria-hidden /> : <ScanFace size={22} aria-hidden />}
         </span>
         <span className="min-w-0 flex-1">
-          <b className="block">Face check</b>
-          <small className="text-[0.84rem] text-muted">{s.customer.faceVerifiedAt ? "You're verified." : "A quick selfie so drivers know it's really you."}</small>
+          <b className="block">Selfie check</b>
+          <small className="text-[0.84rem] text-muted">{s.customer.faceCheckedAt ? "Done. We know a real person is booking." : "A quick selfie so drivers know a real person is booking."}</small>
         </span>
-        {!s.customer.faceVerifiedAt && (
+        {!s.customer.faceCheckedAt && (
           <Link href="/welcome/verify" onClick={() => writeSession(VERIFY_RETURN_KEY, "/account/safety")} className="inline-flex min-h-10 items-center rounded-full bg-ink px-4 text-[0.9rem] font-bold text-surface">
-            Verify
+            Start
           </Link>
         )}
       </section>

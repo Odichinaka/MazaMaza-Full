@@ -1,11 +1,8 @@
 "use client";
 
-import { BOT_CUSTOMERS } from "@/lib/data/people";
 import { useAdminCloud } from "@/lib/firebase/admin-data";
-import { CLOUD } from "@/lib/firebase/env";
 import { lagosDate } from "@/lib/format";
-import { driverCanReceive, useStore } from "@/lib/store";
-import type { DayTicket, Person, RideRequest } from "@/lib/types";
+import type { DayTicket, Person, Role } from "@/lib/types";
 
 export interface TicketRow extends DayTicket {
   driverName: string;
@@ -19,30 +16,15 @@ export interface TopUpRow {
 }
 export interface CustomerRow extends Person {
   phone?: string;
+  role?: Role;
 }
 
 const METHOD: Record<string, string> = { card: "card", transfer: "bank transfer", ussd: "USSD" };
 
-/**
- * The platform-wide numbers for the admin pages. Cloud mode: everyone's data from Firestore.
- * Demo mode: this device's own driver and the stand-in customers.
- */
+/** The platform-wide numbers for the admin pages, from everyone's records in Firestore. */
 export function useAdminView(now: number) {
-  const s = useStore();
   const cloud = useAdminCloud();
   const today = lagosDate(now);
-
-  if (!CLOUD) {
-    const driverName = s.driver.profile.name || "You";
-    return {
-      tickets: s.driver.tickets.map((t): TicketRow => ({ ...t, driverName })),
-      topUps: s.driver.wallet.filter((w) => w.kind === "top_up").map((w): TopUpRow => ({ id: w.id, amount: w.amount, note: w.note, at: w.createdAt, driverName })),
-      customers: [...(s.customer.profile.name ? [s.customer.profile] : []), ...BOT_CUSTOMERS] as CustomerRow[],
-      requests: s.requests as RideRequest[],
-      driversOnline: driverCanReceive(s, now) ? 1 : 0,
-    };
-  }
-
   const names = new Map(cloud.drivers.map((d) => [d.uid, d.name]));
   const ticketedToday = new Set(cloud.tickets.filter((t) => t.serviceDate === today).map((t) => t.driverUid));
   return {

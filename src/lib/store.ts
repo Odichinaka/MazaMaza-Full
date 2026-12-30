@@ -1,18 +1,18 @@
 "use client";
 
-// Client-side data store. It stands in for the API and database until the backend
-// exists: every action maps to a future API route and the state mirrors the tables.
+// What this phone knows: the signed-in person's account, offers, trips and messages. Actions change it here first, and
+// lib/firebase/sync.ts saves the change to Firestore (or asks the server) and brings in what other people do.
 
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { DEFAULT_SETTINGS, MODE_FOR_VEHICLE } from "./config";
-import { CITY } from "./city";
 import { DEFAULT_PICKUP, place, registerPlace } from "./data/places";
-import { shortName } from "./data/people";
-import { DEMO, PER_TAB } from "./firebase/env";
-import { clock, dayLabel, daysAgo, firstName, lagosDate, naira } from "./format";
-import { tripTimes } from "./eta";
-import { fareSettings, minutesAway, nextJobPrice } from "./pricing";
+import { PER_TAB } from "./firebase/env";
+import { clock, dayLabel, firstName, lagosDate, naira, shortName } from "./format";
+import type { DocKey, SentFile } from "./documents";
+import { driveToPickup, tripTimes } from "./eta";
+import { lastFix } from "./location";
+import { fareSettings, nextJobPrice } from "./pricing";
 import { quoteFor } from "./quotes";
 import { knownRoute } from "./routing";
 import { pushToDevice } from "./push";
@@ -26,6 +26,7 @@ import type {
   ChatMessage,
   DayTicket,
   DriverApplication,
+  DriverDocument,
   DriverPublic,
   DriverStatus,
   EmergencyContact,
@@ -41,10 +42,10 @@ import type {
   ReportKind,
   RideClass,
   RideRequest,
+  Role,
   SavedPlace,
   Settings,
   Side,
-  TopUpMethod,
   Trip,
   VehicleType,
   WalletEntry,
@@ -84,11 +85,11 @@ export interface DriverState {
   tickets: DayTicket[];
   wallet: WalletEntry[];
   skipped: string[];
-  /** Wallet balance kept by the server (cloud mode). Demo mode adds up the wallet entries instead. */
+  /** Wallet balance, kept by the server. */
   balance?: number;
 }
 
-/** An optional password, stored only as a salted hash. Log in uses it with the account's email. */
+/** Says a password is set (see PASSWORD_MARKER). Firebase holds the password itself. */
 export interface PasswordHash {
   salt: string;
   hash: string;
@@ -99,10 +100,12 @@ export interface CustomerState {
   profile: Person;
   email: string;
   phone: string;
+  /** What they registered as. Missing on accounts made before sign-up asked. */
+  role?: Role;
   /** Set later from Profile, if they want to log in with email and password as well as a phone code. */
   password?: PasswordHash;
-  /** When they passed the selfie face check, if they have. */
-  faceVerifiedAt?: number;
+  /** When they passed the live selfie check, if they have. (Until 29 Dec 2026 a check that passed any photo set `faceVerifiedAt`, so that field is ignored.) */
+  faceCheckedAt?: number;
   draft: Draft;
   savedPlaces: SavedPlace[];
   contacts: EmergencyContact[];
@@ -138,8 +141,11 @@ interface ApplicationInput {
   rideClass?: RideClass;
   vehicle: string;
   plate: string;
+  nin: string;
+  licence: string;
   guarantor: Guarantor;
-  files: Record<string, string>;
+  /** What the server has received, by document. */
+  files: Partial<Record<DocKey, SentFile>>;
 }
 
 interface Actions {
@@ -147,10 +153,11 @@ interface Actions {
   /** Everyone signs in with a phone code. A password log in signs in to the same number. */
   signIn: (phone: string) => void;
   setPassword: (p: PasswordHash | null) => void;
-  markFaceVerified: () => void;
+  markFaceChecked: () => void;
   signOut: () => void;
   setProfile: (p: { name: string; email?: string; phone?: string }) => void;
   addPlace: (p: Place) => void;
+  setRole: (role: Role) => void;
   setLocationAsked: () => void;
   // customer
   setDraft: (patch: Partial<Draft>) => void;
@@ -180,8 +187,6 @@ interface Actions {
   // driver
   submitApplication: (a: ApplicationInput) => void;
   setPayout: (p: Payout) => void;
-  topUp: (amount: number, method: TopUpMethod) => void;
-  buyTicket: () => boolean;
   setOnline: (online: boolean) => void;
   skipRequest: (requestId: string) => void;
   placeBid: (requestId: string, kind: BidKind, amount: number) => boolean;
@@ -194,10 +199,6 @@ interface Actions {
   setSuspended: (personId: string, suspended: boolean) => void;
   /** Shows a notification raised by something another person did (cloud sync). */
   notice: (audience: Side, title: string, href?: string) => void;
-  // used by the stand-in for other people (sim.ts)
-  addRequest: (r: RideRequest) => void;
-  addBid: (b: Bid) => void;
-  botCustomerDecides: (bidId: string, accept: boolean) => void;
   expireRequests: (now: number) => void;
 }
 
@@ -205,19 +206,14 @@ export type Store = AppData & Actions;
 
 /* ---------- Starting data ---------- */
 
-const NEW_DRIVER: DriverPublic = { id: "drv-me", name: "", short: "", rating: 5, vehicle: { type: "car", description: "", plate: "" } };
+const NEW_DRIVER: DriverPublic = { id: "drv-me", name: "", short: "", vehicle: { type: "car", description: "", plate: "" } };
 
-export function initialData(now = Date.now()): AppData {
-  const at = (days: number, h: number, m = 0) => {
-    const dt = new Date(daysAgo(days, now));
-    dt.setUTCHours(h - 1, m, 0, 0); // Nigeria is UTC+1
-    return dt.getTime();
-  };
+export function initialData(): AppData {
   return {
     signedIn: false,
     locationAsked: false,
     customer: {
-      profile: { id: "cust-me", name: "", short: "", rating: 5 },
+      profile: { id: "cust-me", name: "", short: "" },
       email: "",
       phone: "",
       draft: { editing: "drop", mode: "ride", pickupId: DEFAULT_PICKUP, dropId: null, offer: 0, payMethod: "cash", notes: [], parcel: "Small parcel", receiver: "", rideClass: "economy", scheduledFor: null, flight: null },
@@ -231,18 +227,8 @@ export function initialData(now = Date.now()): AppData {
     trips: [],
     messages: [],
     notifications: [],
-    applications: [
-      app("a-1", "Yusuf Adamu", "+234 806 000 2231", "bike", "Bajaj Boxer", "PHC 119 QB", at(0, 8, 14), "pending", ["uploaded", "uploaded", "uploaded", "uploaded", "uploaded"]),
-      app("a-2", "Grace Okoro", "+234 809 000 7702", "car", "white Toyota Corolla 2012", "PHC 734 BC", at(0, 7, 2), "pending", ["verified", "uploaded", "uploaded", "uploaded", "uploaded"]),
-      app("a-3", "Peter Ekanem", "+234 812 000 4459", "car", "grey Honda Civic 2010", "PHC 221 KD", at(1, 16, 40), "pending", ["uploaded", "uploaded", "missing", "uploaded", "uploaded"]),
-      app("a-4", "Kemi Alade", "+234 803 000 9915", "car", "black Toyota Camry 2014", "PHC 508 FA", at(2, 11, 5), "approved", ["verified", "verified", "verified", "verified", "verified"]),
-      app("a-5", "Uche Obi", "+234 805 000 3380", "bike", "TVS Apache", "PHC 640 XA", at(3, 14, 22), "rejected", ["verified", "rejected", "uploaded", "verified", "uploaded"], "Licence photo is blurred. Ask for a clear photo."),
-    ],
-    reports: [
-      { id: "r-1", kind: "overcharge", tripId: "t-x1", from: "Tolu A. (customer)", against: "Driver KTU 388 BD", message: "Driver asked for ₦500 more at the drop-off because of traffic. We agreed ₦2,400.", createdAt: at(0, 9, 12), status: "open" },
-      { id: "r-2", kind: "conduct", tripId: "t-x2", from: "Segun F. (driver)", against: "Customer Kunle B.", message: "Customer was rude and slammed the door. No damage.", createdAt: at(0, 7, 48), status: "open" },
-      { id: "r-3", kind: "lost_item", tripId: "t-x3", from: "Ifeoma C. (customer)", against: "Driver APP 115 KJ", message: "Left a black umbrella in the back seat.", createdAt: at(1, 19, 5), status: "resolved" },
-    ],
+    applications: [],
+    reports: [],
     settings: DEFAULT_SETTINGS,
     suspended: [],
     customPlaces: [],
@@ -250,46 +236,19 @@ export function initialData(now = Date.now()): AppData {
   };
 }
 
-function app(
-  id: string,
-  name: string,
-  phone: string,
-  vehicleType: VehicleType,
-  vehicle: string,
-  plate: string,
-  submittedAt: number,
-  status: DriverApplication["status"],
-  docs: DriverApplication["documents"][number]["status"][],
-  note?: string,
-): DriverApplication {
-  const labels: [DriverApplication["documents"][number]["key"], string][] = [
-    ["nin", "NIN slip"],
-    ["licence", "Driver's licence"],
-    ["vehicle_papers", "Vehicle papers"],
-    ["selfie", "Selfie"],
-    ["vehicle_photo", "Vehicle photo"],
-  ];
-  return {
-    id,
-    name,
-    phone,
-    city: CITY.name,
-    vehicleType,
-    vehicle,
-    plate,
-    submittedAt,
-    status,
-    note,
-    documents: labels.map(([key, label], i) => ({ key, label, status: docs[i], fileName: docs[i] === "missing" ? undefined : `${key}.jpg` })),
-    guarantor: { name: "Mrs. Adebayo", phone: "+234 802 000 5521", relationship: "Aunt" },
-  };
-}
+const DOC_LABELS: [DocKey, string][] = [
+  ["nin", "NIN slip"],
+  ["licence", "Driver's licence"],
+  ["vehicle_papers", "Vehicle papers"],
+  ["selfie", "Selfie"],
+  ["vehicle_photo", "Vehicle photo"],
+];
 
 /* ---------- Selectors ---------- */
 
 export const ticketPrice = (s: AppData, type: VehicleType) => (type === "car" ? s.settings.ticketCar : s.settings.ticketBike);
 
-export const walletBalance = (s: AppData) => s.driver.balance ?? s.driver.wallet.reduce((sum, e) => sum + e.amount, 0);
+export const walletBalance = (s: AppData) => s.driver.balance ?? 0;
 
 /** Today's ticket for the driver's current vehicle type (a car ticket doesn't cover a bike). */
 export const todayTicket = (s: AppData, now = Date.now()) =>
@@ -322,7 +281,7 @@ export const nextJobWindow = (s: AppData, now = Date.now()) => {
   const live = liveDriverTrips(s);
   const t = live[0];
   if (live.length !== 1 || t.mode !== "send" || t.stage !== "on_trip") return null;
-  const left = tripTimes(t, knownRoute(place(t.pickupId), place(t.dropId)), now).leftToDrop;
+  const left = tripTimes(t, knownRoute(place(t.pickupId), place(t.dropId)), now, lastFix()).leftToDrop;
   return left <= fareSettings(s.settings).nextJobWindowMin ? left : null;
 };
 
@@ -371,12 +330,6 @@ export const tripMessages = (s: AppData, tripId: string) => s.messages.filter((m
 
 const offerKey = (a: string, b: string) => `${a}>${b}`;
 
-/** What the stand-in customers say about trips with you, until real customers do. */
-const BOT_REVIEWS: Record<number, string[]> = {
-  5: ["Very polite and the car was clean.", "Smooth ride, knew the shortcuts around Rumuokoro.", "On time and careful in traffic. Thank you!", "Great driver, would book again."],
-  4: ["Good trip, a bit late to pickup.", "Fine ride. AC could be colder.", "Nice driver, took a longer road."],
-};
-
 /** A pickup time in words for notifications: today at 05:40, tomorrow at 05:40, or Tue 4 Nov at 05:40. */
 export const when = (ts: number, now = Date.now()) => {
   const days = Math.round((Date.parse(lagosDate(ts)) - Date.parse(lagosDate(now))) / 86_400_000);
@@ -396,9 +349,10 @@ export const useStore = create<Store>()(
         set((s) => ({ notifications: [{ id: uid(), audience, title, href, createdAt: Date.now(), read: false }, ...s.notifications].slice(0, 60) }));
       };
 
+      /** Once the driver has the money the trip is over, whether or not the customer tapped "I've paid". */
       const finishIfSettled = (id: string) => {
         const t = get().trips.find((x) => x.id === id);
-        if (!t || t.stage !== "payment" || !t.customerPaid || !t.driverConfirmedPaid) return;
+        if (!t || t.stage !== "payment" || !t.driverConfirmedPaid) return;
         patchTrip(id, { stage: "completed", stageAt: Date.now() });
         // A next job waiting behind this trip starts its drive to the pickup now.
         const next = get().trips.find((x) => x.nextJob && x.driver.id === t.driver.id && x.stage === "to_pickup" && x.createdAt > t.createdAt);
@@ -440,10 +394,11 @@ export const useStore = create<Store>()(
         updateLiveShares: (fix) =>
           set((s) => ({ liveShares: s.liveShares.map((x) => (!x.stopped && x.until > fix.at ? { ...x, last: fix } : x)) })),
 
-        markFaceVerified: () => set((s) => ({ customer: { ...s.customer, faceVerifiedAt: Date.now() } })),
+        markFaceChecked: () => set((s) => ({ customer: { ...s.customer, faceCheckedAt: Date.now() } })),
         signOut: () => set((s) => ({ signedIn: false, driver: { ...s.driver, online: false } })),
         setProfile: ({ name, email, phone }) =>
           set((s) => ({ customer: { ...s.customer, email: email ?? s.customer.email, phone: phone ?? s.customer.phone, profile: { ...s.customer.profile, name, short: shortName(name) } } })),
+        setRole: (role) => set((s) => ({ customer: { ...s.customer, role } })),
         setLocationAsked: () => set({ locationAsked: true }),
 
         setDraft: (patch) => set((s) => ({ customer: { ...s.customer, draft: { ...s.customer.draft, ...patch } } })),
@@ -489,8 +444,6 @@ export const useStore = create<Store>()(
             createdAt: now,
             // Bookings for later stay open longer, since there's time to find the right driver.
             expiresAt: now + (d.scheduledFor ? Math.max(30, s.settings.requestTtlMin) : s.settings.requestTtlMin) * 60_000,
-            kmToPickup: 0,
-            reach: 6 + Math.floor(Math.random() * 7),
           };
           set({ requests: [req, ...s.requests], customer: { ...s.customer, draft: { ...d, scheduledFor: null, flight: null } } });
           return req.id;
@@ -518,8 +471,6 @@ export const useStore = create<Store>()(
           const bid = s.bids.find((b) => b.id === bidId);
           const req = bid && s.requests.find((r) => r.id === bid.requestId);
           if (!bid || !req || req.status !== "open" || bid.status !== "active") return null;
-          // A driver already on a trip can only be booked for one next job.
-          if (bid.source === "me" && activeDriverTrip(s) && (!bid.nextJob || queuedDriverTrip(s))) return null;
           const now = Date.now();
           const fare = fareSettings(s.settings);
           const trip: Trip = {
@@ -551,40 +502,14 @@ export const useStore = create<Store>()(
             trips: [trip, ...s.trips],
             requests: s.requests.map((r) => (r.id === req.id ? { ...r, status: "matched" } : r)),
             bids: s.bids.map((b) => (b.requestId === req.id ? { ...b, status: b.id === bidId ? "won" : b.status === "active" ? "lost" : b.status } : b)),
-            customer: req.source === "me" ? { ...s.customer, lastOffers: { ...s.customer.lastOffers, [offerKey(req.pickupId, req.dropId)]: req.offer } } : s.customer,
+            customer: { ...s.customer, lastOffers: { ...s.customer.lastOffers, [offerKey(req.pickupId, req.dropId)]: req.offer } },
           });
-          if (req.scheduledFor && req.source === "me") notify("customer", `Booked: ${firstName(bid.driver.name)} picks you up ${when(req.scheduledFor)}. We'll remind you before.`, `/ride/trip/${trip.id}`);
-          if (bid.source === "me" && req.scheduledFor) notify("driver", `Scheduled job: ${firstName(req.customer.name)} at ${place(req.pickupId).name}, ${when(req.scheduledFor)}.`, `/driver/trip/${trip.id}`);
-          else if (bid.source === "me")
-            notify(
-              "driver",
-              bid.nextJob
-                ? `${firstName(req.customer.name)} booked you as your next job at ${naira(trip.price)}. Pick up after this drop-off.`
-                : `${firstName(req.customer.name)} chose you at ${naira(bid.amount)}. Head to pickup.`,
-              `/driver/trip/${trip.id}`,
-            );
+          if (req.scheduledFor) notify("customer", `Booked: ${firstName(bid.driver.name)} picks you up ${when(req.scheduledFor)}. We'll remind you before.`, `/ride/trip/${trip.id}`);
           return trip.id;
         },
 
-        botCustomerDecides: (bidId, accept) => {
-          if (accept) {
-            get().acceptBid(bidId);
-            return;
-          }
-          const bid = get().bids.find((b) => b.id === bidId);
-          const r = bid && get().requests.find((x) => x.id === bid.requestId);
-          set((s) => ({
-            bids: s.bids.map((b) => (b.id === bidId ? { ...b, status: "lost" } : b)),
-            requests: r ? s.requests.map((x) => (x.id === r.id ? { ...x, status: "matched" } : x)) : s.requests,
-          }));
-          if (r) toast("driver", `${firstName(r.customer.name)} chose another driver.`);
-        },
-
         customerPay: (tripId, method) => {
-          const t = get().trips.find((x) => x.id === tripId);
-          if (!t) return;
-          // Demo drivers confirm straight away; a real driver confirms on their own phone.
-          patchTrip(tripId, { customerPaid: true, payMethod: method, driverConfirmedPaid: DEMO && t.driverSource === "bot" ? true : t.driverConfirmedPaid });
+          patchTrip(tripId, { customerPaid: true, payMethod: method });
           finishIfSettled(tripId);
         },
 
@@ -600,8 +525,6 @@ export const useStore = create<Store>()(
           if (by === "customer" && reason === "Driver asked for more money") {
             get().report("overcharge", `Cancelled because the driver asked for more than the agreed ${naira(t.price)}.`, "customer", tripId);
           }
-          if (by === "customer" && t.driverSource === "me") notify("driver", `${firstName(t.customer.name)} cancelled the trip.`);
-          if (by === "driver" && t.customerSource === "me") notify("customer", `${firstName(t.driver.name)} cancelled the trip. Send your offer again.`, "/ride");
         },
 
         sendMessage: (tripId, from, body) => {
@@ -634,7 +557,10 @@ export const useStore = create<Store>()(
         markRead: (audience) => set((s) => ({ notifications: s.notifications.map((n) => (n.audience === audience ? { ...n, read: true } : n)) })),
 
         submitApplication: (a) => {
-          const docs = app("me", a.name, a.phone, a.vehicleType, a.vehicle, a.plate, Date.now(), "pending", ["uploaded", "uploaded", "uploaded", "uploaded", "uploaded"]).documents.map((d) => ({ ...d, fileName: a.files[d.key] ?? d.fileName }));
+          const docs = DOC_LABELS.map(([key, label]): DriverDocument => {
+            const f = a.files[key];
+            return f ? { key, label, status: "uploaded", fileName: f.name, uploadedAt: f.at } : { key, label, status: "missing" };
+          });
           const application: DriverApplication = {
             id: `a-${uid()}`,
             isMe: true,
@@ -644,6 +570,8 @@ export const useStore = create<Store>()(
             vehicleType: a.vehicleType,
             vehicle: a.vehicle,
             plate: a.plate.toUpperCase(),
+            nin: a.nin,
+            licence: a.licence,
             documents: docs,
             guarantor: a.guarantor,
             status: "pending",
@@ -660,35 +588,8 @@ export const useStore = create<Store>()(
           }));
         },
 
+        // The server checks the account with the bank and saves it (lib/server/payout.ts). This shows it straight away.
         setPayout: (p) => set((s) => ({ driver: { ...s.driver, profile: { ...s.driver.profile, payout: p } } })),
-
-        topUp: (amount, method) => {
-          set((s) => ({
-            driver: {
-              ...s.driver,
-              wallet: [{ id: uid(), kind: "top_up", amount, method, note: `Top-up by ${method === "ussd" ? "USSD" : method === "card" ? "card" : "bank transfer"}`, createdAt: Date.now() }, ...s.driver.wallet],
-            },
-          }));
-          notify("driver", `${naira(amount)} added to your wallet.`, "/driver/wallet");
-        },
-
-        buyTicket: () => {
-          const s = get();
-          const now = Date.now();
-          const type = s.driver.profile.vehicle.type;
-          const price = ticketPrice(s, type);
-          if (todayTicket(s, now) || walletBalance(s) < price || s.driver.status !== "approved") return false;
-          const ticket: DayTicket = { id: uid(), number: `MZ-${Math.floor(4000 + Math.random() * 5000)}`, serviceDate: lagosDate(now), vehicleType: type, price, boughtAt: now };
-          set({
-            driver: {
-              ...s.driver,
-              online: true,
-              tickets: [ticket, ...s.driver.tickets],
-              wallet: [{ id: uid(), kind: "ticket", amount: -price, note: "Day ticket", createdAt: now }, ...s.driver.wallet],
-            },
-          });
-          return true;
-        },
 
         setOnline: (online) => {
           const s = get();
@@ -703,6 +604,12 @@ export const useStore = create<Store>()(
           const req = s.requests.find((r) => r.id === requestId);
           if (!req || req.status !== "open" || !driverCanReceive(s)) return false;
           if (kind === "counter" && amount <= req.offer) return false;
+          // The customer is told how far away you are, so we have to know.
+          const drive = driveToPickup(req, Date.now());
+          if (!drive) {
+            toast("driver", "Turn on location for Maza-Maza first, so we can tell the customer how far away you are.");
+            return false;
+          }
           const bid: Bid = {
             id: uid(),
             requestId,
@@ -710,7 +617,7 @@ export const useStore = create<Store>()(
             driver: s.driver.profile,
             kind,
             amount: kind === "accept" ? req.offer : amount,
-            etaMin: (nextJobWindow(s) ?? 0) + minutesAway(req.kmToPickup, req.mode, Date.now()),
+            etaMin: (nextJobWindow(s) ?? 0) + drive.minutes,
             nextJob: activeDriverTrip(s) ? { freeInMin: nextJobWindow(s) ?? 0 } : undefined,
             status: "active",
             createdAt: Date.now(),
@@ -726,26 +633,11 @@ export const useStore = create<Store>()(
           const stage = next[t.stage as keyof typeof next];
           if (!stage) return;
           patchTrip(tripId, { stage, stageAt: Date.now() });
-          if (t.customerSource === "me") {
-            const words = {
-              at_pickup: `${firstName(t.driver.name)} has arrived. Look for ${t.driver.vehicle.plate}.`,
-              on_trip: "Your trip has started.",
-              payment: `You've arrived. Pay ${firstName(t.driver.name)} ${naira(t.price)}.`,
-            };
-            notify("customer", words[stage], `/ride/trip/${t.id}`);
-          }
         },
 
         confirmPaid: (tripId) => {
-          const t = get().trips.find((x) => x.id === tripId);
-          if (!t) return;
-          patchTrip(tripId, { driverConfirmedPaid: true, customerPaid: DEMO && t.customerSource === "bot" ? true : t.customerPaid });
-          if (DEMO && t.customerSource === "bot") {
-            const stars = Math.random() < 0.75 ? 5 : 4;
-            const review = Math.random() < 0.5 ? BOT_REVIEWS[stars][Math.floor(Math.random() * BOT_REVIEWS[stars].length)] : undefined;
-            patchTrip(tripId, { stage: "completed", stageAt: Date.now(), rating: stars, review });
-          }
-          else finishIfSettled(tripId);
+          patchTrip(tripId, { driverConfirmedPaid: true });
+          finishIfSettled(tripId);
         },
 
         reviewApplication: (id, decision, note) => {
@@ -765,15 +657,6 @@ export const useStore = create<Store>()(
 
         notice: (audience, title, href) => notify(audience, title, href),
 
-        addRequest: (r) => {
-          set((s) => ({ requests: [r, ...s.requests].slice(0, 60) }));
-          if (r.source === "bot") toast("driver", `New offer from ${firstName(r.customer.name)}: ${naira(r.offer)}`);
-        },
-        addBid: (b) => {
-          set((s) => ({ bids: [...s.bids, b] }));
-          const r = get().requests.find((x) => x.id === b.requestId);
-          if (r?.source === "me") notify("customer", `${b.driver.short} ${b.kind === "accept" ? "accepted" : "countered"} ${naira(b.amount)}`, `/ride/request/${r.id}`);
-        },
         expireRequests: (now) => {
           const expired = get().requests.filter((r) => r.status === "open" && r.expiresAt < now);
           if (!expired.length) return;
