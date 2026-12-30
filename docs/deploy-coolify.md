@@ -48,14 +48,14 @@ available and to use a phone number.
 ## 3. Road routes (nothing to set up)
 
 The app works out road distances, times and the route line itself, from the roads packed in `data/roads`. Run
-`npm run roads` every few months to pick up new roads, then commit the file. It covers Port Harcourt and about 40 km
-around it.
+`npm run roads` every few months to pick up new roads, then commit the file. It covers Rivers State and about 10 km
+around it. `npm run places` does the same for the places people can search for, in `data/places`.
 
 A separate OSRM server is optional, for example for a much bigger area:
 
 1. **New Resource → Application** → same repo, **base directory `/deploy/osrm`**, build pack Dockerfile, port **5000**.
    No domain needed: only the web app talks to it.
-2. Deploy. The build downloads Nigeria's map data (about 600 MB) and cuts out Port Harcourt, so it needs a few GB
+2. Deploy. The build downloads Nigeria's map data (about 600 MB) and cuts out Rivers State, so it needs a few GB
    of disk and about 2 GB of memory while it builds.
 3. Copy its internal address from Coolify (for example `http://<service-name>:5000`) into the web app's
    `ROUTING_URL`, and redeploy the web app. Both must be on the same Coolify network (the default).

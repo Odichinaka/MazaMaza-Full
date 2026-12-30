@@ -1,17 +1,19 @@
 // Works out road routes inside the app: no routing server, no key, no fee, and trips never leave our own server.
-// The roads come from data/roads/port-harcourt.bin (OpenStreetMap, packed by scripts/build-roads.mjs). Speeds and turn
+// The roads of Rivers State come from data/roads/rivers.bin (OpenStreetMap, packed by scripts/build-roads.mjs). Speeds and turn
 // delays follow OSRM's car profile, so times match what a self-hosted OSRM server (deploy/osrm) would give.
 
 import { readFile } from "node:fs/promises";
-import path from "node:path";
 import { promisify } from "node:util";
 import { brotliDecompress } from "node:zlib";
+import { dataFile } from "./data-file";
 
 type Point = [lng: number, lat: number];
 export interface RoadRoute {
   metres: number;
   seconds: number;
   path: Point[];
+  /** Metres from each pin to the road it was joined to. A long way means the last part isn't by any road we know. */
+  offRoad: [from: number, to: number];
 }
 
 /**
@@ -36,12 +38,13 @@ interface Roads {
   meets: Uint8Array;
   leaves: Float32Array;
   arrives: Float32Array;
+  /** Which network each stretch belongs to: the main one, or an island's own. No road joins two different ones. */
+  net: Uint32Array;
   banned: Set<number>;
   fastest: number;
   grid: Map<number, number[]>;
 }
 
-const FILE = path.join(process.cwd(), "data", "roads", "port-harcourt.bin");
 const METRES = 1.11195; // per 1e-5 degree of latitude
 const CELL = 500; // grid square, in 1e-5 degrees (about 550 m)
 const SNAP_LIMIT = 3000; // metres: further than this from any road, there's no route
@@ -51,7 +54,7 @@ const cellOf = (cx: number, cy: number) => cy * 100_000 + cx;
 const legPair = (from: number, to: number) => from * 2 ** 22 + to;
 
 async function load(): Promise<Roads> {
-  const buf: Buffer = await promisify(brotliDecompress)(await readFile(FILE));
+  const buf: Buffer = await promisify(brotliDecompress)(await readFile(dataFile("roads", "rivers.bin")));
   if (buf.toString("latin1", 0, 4) !== "MZR1") throw new Error("Not a road file.");
   let at = 4;
   const uint = () => {
@@ -91,11 +94,18 @@ async function load(): Promise<Roads> {
     meets: new Uint8Array(junctions),
     leaves: new Float32Array(count * 2),
     arrives: new Float32Array(count * 2),
+    net: new Uint32Array(count),
     banned: new Set(),
     fastest: 1,
     grid: new Map(),
   };
   const shape: number[] = [];
+  // Junctions joined by a road share a network. Each points towards its network's first junction.
+  const joined = Uint32Array.from({ length: junctions }, (_, v) => v);
+  const root = (v: number) => {
+    while (joined[v] !== v) v = joined[v] = joined[joined[v]];
+    return v;
+  };
   for (let e = 0, a = 0; e < count; e++) {
     a += uint();
     const b = a + int();
@@ -116,11 +126,13 @@ async function load(): Promise<Roads> {
     r.head[e * 2 + 1] = a;
     r.meets[a]++;
     r.meets[b]++;
+    joined[root(a)] = root(b);
     if (flags & 1) r.first[a + 1]++;
     if (flags & 2) r.first[b + 1]++;
   }
   r.start[count] = shape.length;
   r.shape = Int32Array.from(shape);
+  for (let e = 0; e < count; e++) r.net[e] = root(r.head[e * 2]);
   for (let i = 0; i < bans; i++) r.banned.add(legPair(uint(), uint()));
 
   for (let v = 0; v < junctions; v++) r.first[v + 1] += r.first[v];
@@ -172,39 +184,64 @@ interface Snap {
   away: number;
 }
 
-function snap(r: Roads, lng: number, lat: number): Snap | null {
+/** The nearest road to a pin in each network within reach. With `quick`, stops at the nearest road of all. */
+function snaps(r: Roads, lng: number, lat: number, quick: boolean): Snap[] {
   const px = lng * 1e5;
   const py = lat * 1e5;
   const cos = cosAt(py);
   const cx = Math.floor(px / CELL);
   const cy = Math.floor(py / CELL);
-  let best: Snap | null = null;
+  const best = new Map<number, Snap>();
+  let nearest = SNAP_LIMIT;
   // Look in wider and wider rings, until nothing further out could be nearer than what's been found.
   const rings = Math.ceil(SNAP_LIMIT / (CELL * METRES)) + 1;
   for (let ring = 0; ring <= rings; ring++) {
-    if (best && best.away < (ring - 1) * CELL * METRES * cos) break;
+    if (quick && best.size && nearest < (ring - 1) * CELL * METRES * cos) break;
     for (let y = cy - ring; y <= cy + ring; y++)
       for (let x = cx - ring; x <= cx + ring; x += Math.abs(y - cy) === ring || !ring ? 1 : ring * 2)
         for (const e of r.grid.get(cellOf(x, y)) ?? []) {
+          let limit = best.get(r.net[e])?.away ?? SNAP_LIMIT;
+          let hit: Snap | null = null;
           let walked = 0;
-          let found = -1;
+          let found = 0;
           for (let i = r.start[e]; i < r.start[e + 1] - 2; i += 2) {
-            const [ax, ay, bx, by] = r.shape.subarray(i, i + 4);
-            const dx = (bx - ax) * cos;
-            const dy = by - ay;
+            const ax = r.shape[i];
+            const ay = r.shape[i + 1];
+            const dx = (r.shape[i + 2] - ax) * cos;
+            const dy = r.shape[i + 3] - ay;
             const len = Math.hypot(dx, dy);
             const t = len ? Math.max(0, Math.min(1, ((px - ax) * cos * dx + (py - ay) * dy) / (len * len))) : 0;
             const away = Math.hypot((px - ax) * cos - dx * t, py - ay - dy * t) * METRES;
-            if (!best || away < best.away) {
-              best = { e, part: 0, after: i, x: ax + (bx - ax) * t, y: ay + (by - ay) * t, away };
+            if (away < limit) {
+              limit = away;
+              hit = { e, part: 0, after: i, x: ax + (dx / cos) * t, y: ay + dy * t, away };
               found = walked + len * t;
             }
             walked += len;
           }
-          if (best && found >= 0) best.part = walked ? found / walked : 0;
+          if (!hit) continue;
+          hit.part = walked ? found / walked : 0;
+          best.set(r.net[e], hit);
+          nearest = Math.min(nearest, hit.away);
         }
   }
-  return best && best.away <= SNAP_LIMIT ? best : null;
+  return [...best.values()].sort((a, b) => a.away - b.away);
+}
+
+/** Joins both pins to the same network, as near to each as possible. Null when no road we know of joins them. */
+function snapBoth(r: Roads, from: Point, to: Point): [Snap, Snap] | null {
+  const [a] = snaps(r, ...from, true);
+  const [b] = snaps(r, ...to, true);
+  if (!a || !b) return null;
+  if (r.net[a.e] === r.net[b.e]) return [a, b];
+  const starts = snaps(r, ...from, false);
+  const ends = snaps(r, ...to, false);
+  let best: [Snap, Snap] | null = null;
+  for (const s of starts) {
+    const t = ends.find((x) => r.net[x.e] === r.net[s.e]);
+    if (t && (!best || s.away + t.away < best[0].away + best[1].away)) best = [s, t];
+  }
+  return best;
 }
 
 /** Seconds lost turning from one leg into another, as OSRM reckons it: sharp turns slow you down, U-turns cost the most. */
@@ -262,12 +299,12 @@ class Queue {
   }
 }
 
-/** The quickest drive between two points, or null if either is too far from any road we know. */
+/** The quickest drive between two points, or null if either is too far from any road we know, or no road joins them. */
 export async function findRoute(from: Point, to: Point): Promise<RoadRoute | null> {
   const r = await loaded();
-  const a = snap(r, ...from);
-  const b = snap(r, ...to);
-  if (!a || !b) return null;
+  const ends = snapBoth(r, from, to);
+  if (!ends) return null;
+  const [a, b] = ends;
 
   const can = (leg: number) => (r.ways[leg >> 1] & (leg % 2 ? 2 : 1)) !== 0;
   const cos = cosAt(b.y);
@@ -351,5 +388,5 @@ export async function findRoute(from: Point, to: Point): Promise<RoadRoute | nul
   });
   line.push([b.x, b.y]);
   const path = line.filter((p, i) => !i || p[0] !== line[i - 1][0] || p[1] !== line[i - 1][1]).map(([x, y]): Point => [x / 1e5, y / 1e5]);
-  return { metres, seconds, path };
+  return { metres, seconds, path, offRoad: [a.away, b.away] };
 }

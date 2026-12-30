@@ -5,7 +5,7 @@
 // so opening the dev server from a phone over plain http won't work; use `npm run dev:phone`.
 
 import { useSyncExternalStore } from "react";
-import { CITY } from "./city";
+import { CITY, inServiceArea } from "./city";
 import { mapXY } from "./data/places";
 import { straightKm } from "./routing";
 import type { Place } from "./types";
@@ -177,7 +177,7 @@ export function currentFix({ timeoutMs = 15_000, within = Infinity }: { timeoutM
 /** Why location isn't available, in words for a toast. */
 export const locationProblem = (reason: string) =>
   reason === "outside"
-    ? `Maza-Maza works in ${CITY.name} for now. Search for a pickup in ${CITY.name} instead.`
+    ? `Maza-Maza covers ${CITY.state} for now, and you're outside it. Choose a pickup in ${CITY.state} instead.`
     : reason === "rough"
     ? "Your phone only shared a rough area, not your exact spot. Turn on Precise Location for your browser, or search for your pickup."
     : reason === "insecure"
@@ -186,15 +186,12 @@ export const locationProblem = (reason: string) =>
       ? "Location is blocked for Maza-Maza. Allow it in your browser settings, or search for your pickup."
       : "We couldn't get your location. Search for your pickup instead.";
 
-/** Maza-Maza covers one city for now (see lib/city.ts). */
-export const inServiceArea = (f: { lat: number; lng: number }) => straightKm(f, CITY.center) < CITY.radiusKm;
-
 /** Positions this close (metres) are used straight away; the vaguest one we'd send a driver to. */
 export const SHARP_M = 60;
 export const USABLE_M = 250;
 
 /**
- * Your exact position as a pickup place. Fails with "outside" beyond the city, "rough" when the phone only knows
+ * Your exact position as a pickup place. Fails with "outside" beyond the state, "rough" when the phone only knows
  * roughly where it is, or the reason location isn't available.
  */
 export async function pickupHere(): Promise<Place> {
@@ -204,17 +201,55 @@ export async function pickupHere(): Promise<Place> {
   return placeFromFix(f);
 }
 
-/** Turns a position into a pickup place, named from OpenStreetMap (Photon, free). */
-export async function placeFromFix(f: Fix): Promise<Place> {
-  const base = { id: `gps-${Math.round(f.lat * 1e5)}-${Math.round(f.lng * 1e5)}`, lat: f.lat, lng: f.lng, ...mapXY(f.lat, f.lng) };
+/** Turns this phone's position into a pickup place. */
+export const placeFromFix = (f: Fix) => placeAt("gps", f, "Your location");
+
+/** A spot someone chose on the map, as a place. Unlike a "gps" place, it stays put when they move. */
+export const placeFromPin = (p: { lat: number; lng: number }) => placeAt("pin", p, "Pin on the map");
+
+/** Give up on a name after this long: the spot itself is what matters. */
+const NAME_MS = 5_000;
+/** A street or building further off than this (km) isn't where the spot is. */
+const NAME_KM = 0.3;
+
+async function placeAt(kind: "gps" | "pin", { lat, lng }: { lat: number; lng: number }, unnamed: string): Promise<Place> {
+  const [street, about] = await Promise.all([streetAt(lat, lng), nearestTown(lat, lng)]);
+  const town = about.near && (about.km ?? 99) < 4 ? about.near : undefined;
+  const near = !street.name && kind === "pin" && about.near;
+  return {
+    id: `${kind}-${Math.round(lat * 1e5)}-${Math.round(lng * 1e5)}`,
+    name: street.name ?? (near ? `Near ${near}` : unnamed),
+    area: street.area ?? ([...new Set([near ? undefined : town, about.local])].filter(Boolean).join(", ") || CITY.state),
+    lat,
+    lng,
+    ...mapXY(lat, lng),
+  };
+}
+
+/** The street or building at a spot, from OpenStreetMap (Photon, free). */
+async function streetAt(lat: number, lng: number): Promise<{ name?: string; area?: string }> {
   try {
-    const res = await fetch(`https://photon.komoot.io/reverse?lon=${f.lng}&lat=${f.lat}&lang=en`);
-    const j = (await res.json()) as { features?: { properties: Record<string, string | undefined> }[] };
-    const p = j.features?.[0]?.properties ?? {};
+    const res = await fetch(`https://photon.komoot.io/reverse?lon=${lng}&lat=${lat}&lang=en`, { signal: AbortSignal.timeout(NAME_MS) });
+    const j = (await res.json()) as { features?: { geometry: { coordinates: [number, number] }; properties: Record<string, string | undefined> }[] };
+    const found = j.features?.[0];
+    if (!found) return {};
+    const p = found.properties;
+    const [x, y] = found.geometry.coordinates;
+    const area = p.district ?? p.locality;
+    if (straightKm({ lat, lng }, { lat: y, lng: x }) > NAME_KM) return { area };
     const street = [p.housenumber, p.street].filter(Boolean).join(" ");
-    const name = (p.type === "street" || p.type === "house" ? street || p.name : p.name || street) || "Your location";
-    return { ...base, name, area: p.district ?? p.locality ?? p.city ?? p.county ?? CITY.name };
+    return { name: (p.type === "street" || p.type === "house" ? street || p.name : p.name || street) || undefined, area };
   } catch {
-    return { ...base, name: "Your location", area: "Pinned on the map" };
+    return {};
+  }
+}
+
+/** The nearest town or village and the local government, from our own list of places. */
+async function nearestTown(lat: number, lng: number): Promise<{ near?: string; km?: number; local?: string }> {
+  try {
+    const res = await fetch(`/api/places?at=${lat.toFixed(5)},${lng.toFixed(5)}`, { signal: AbortSignal.timeout(NAME_MS) });
+    return res.ok ? await res.json() : {};
+  } catch {
+    return {};
   }
 }

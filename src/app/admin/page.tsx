@@ -33,7 +33,7 @@ export default function AdminOverview() {
     .slice(0, 8);
 
   return (
-    <AdminPage title="Overview" sub={`${CITY.name} · today · updated ${clock(now)}`}>
+    <AdminPage title="Overview" sub={`${CITY.state} · today · updated ${clock(now)}`}>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Drivers online" value={plainNumber(view.driversOnline)} note="With today's ticket" />
         <Stat label="Day tickets sold" value={plainNumber(ticketsToday.length)} note="Today" />

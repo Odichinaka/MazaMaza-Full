@@ -3,12 +3,13 @@
 import { ChevronDown, Clock, Fuel, Gauge } from "lucide-react";
 import { clock, minutesLabel, naira } from "@/lib/format";
 import { TRAFFIC_LABEL, type FareQuote } from "@/lib/pricing";
+import type { Route } from "@/lib/routing";
 
 /**
  * Distance, time in the usual traffic for the hour and when you'd arrive. `startAt` is when the pickup happens: a booked time, or now
  * plus the nearest driver's drive. Null when nobody's near enough to say.
  */
-export function TripFacts({ quote, startAt }: { quote: FareQuote; startAt: number | null }) {
+export function TripFacts({ quote, route, startAt }: { quote: FareQuote; route: Route; startAt: number | null }) {
   const { km, minutes, period } = quote.trip;
   const arrive = startAt === null ? null : startAt + (2 + minutes) * 60_000;
   return (
@@ -16,7 +17,7 @@ export function TripFacts({ quote, startAt }: { quote: FareQuote; startAt: numbe
       <li className="grid gap-0.5 rounded-2xl bg-surface-2 px-2 py-2.5">
         <Gauge size={16} className="mx-auto text-muted" aria-hidden />
         <b className="tabular text-[0.95rem]">{km} km</b>
-        <small className="text-[0.7rem] text-muted">by road</small>
+        <small className="text-[0.7rem] text-muted">{route.road ? "by road" : route.noRoad ? "a guess: no road" : "rough, checking…"}</small>
       </li>
       <li className="grid gap-0.5 rounded-2xl bg-surface-2 px-2 py-2.5">
         <Clock size={16} className="mx-auto text-muted" aria-hidden />

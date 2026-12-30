@@ -1,11 +1,12 @@
 "use client";
 
-import { LocateFixed, MapPin } from "lucide-react";
+import { LocateFixed } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Page, PageHeader } from "@/components/app/layout-parts";
+import { PlaceResults } from "@/components/customer/place-finder";
 import { Dot } from "@/components/ui/display";
-import { place, searchPlaces } from "@/lib/data/places";
+import { place } from "@/lib/data/places";
 import { locationProblem, pickupHere } from "@/lib/location";
 import { CITY } from "@/lib/city";
 import { knownRoute } from "@/lib/routing";
@@ -40,7 +41,6 @@ export default function PlaceSearch() {
   };
   const editing = d.editing;
   const pickup = place(d.pickupId);
-  const results = searchPlaces(query, editing === "drop" ? d.pickupId : undefined);
   const dropLabel = d.mode === "ride" ? "Drop-off" : "Deliver to";
 
   const pick = (id: string) => {
@@ -69,7 +69,7 @@ export default function PlaceSearch() {
               autoComplete="off"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder={which === "pickup" ? "Search pickup" : `Search places in ${CITY.name}`}
+              placeholder={which === "pickup" ? "Search pickup" : `Search places in ${CITY.state}`}
               className="block w-full border-0 bg-transparent p-0 font-semibold outline-none"
             />
           ) : (
@@ -114,27 +114,15 @@ export default function PlaceSearch() {
           <LocateFixed size={18} className="text-brand" aria-hidden /> {locating ? "Finding you…" : "Use my current location"}
         </button>
       )}
-      <ul aria-label="Places">
-        {results.map((p) => (
-          <li key={p.id}>
-            <button type="button" onClick={() => pick(p.id)} className="flex w-full items-center gap-3 border-b border-line px-0.5 py-2.5 text-left">
-              <span className="grid size-8 flex-none place-items-center rounded-full bg-surface-2 text-muted">
-                <MapPin size={16} aria-hidden />
-              </span>
-              <span className="min-w-0 flex-1">
-                <b className="block text-[0.92rem] font-semibold">{p.name}</b>
-                <small className="block text-[0.74rem] text-muted">
-                  {p.area}
-                  {editing === "drop" ? ` · ${knownRoute(pickup, p).km} km away` : ""}
-                </small>
-              </span>
-            </button>
-          </li>
-        ))}
-      </ul>
-      {!results.length && (
-        <p className="text-[0.9rem] text-muted">No places match “{query}”. Try a landmark, bus stop, estate or area name.</p>
-      )}
+      <PlaceResults
+        key={editing}
+        query={query}
+        near={editing === "drop" && d.dropId ? place(d.dropId) : pickup}
+        exclude={editing === "drop" ? d.pickupId : undefined}
+        mapTitle={editing === "pickup" ? "Choose your pickup" : d.mode === "ride" ? "Choose where you're going" : "Choose where it's going"}
+        meta={editing === "drop" ? (p) => `${knownRoute(pickup, p).road ? "" : "about "}${knownRoute(pickup, p).km} km away` : undefined}
+        onPick={pick}
+      />
     </Page>
   );
 }

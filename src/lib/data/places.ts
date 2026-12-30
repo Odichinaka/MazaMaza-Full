@@ -1,13 +1,13 @@
 import { CITY } from "../city";
-import type { Place } from "../types";
+import type { FoundPlace, Place } from "../types";
 
-/** Spot on the drawn fallback map (0–400 × 0–280) for a position in the city. */
+/** Spot on the drawn fallback map (0–400 × 0–280 is the city) for a position. */
 export const mapXY = (lat: number, lng: number) => ({ x: Math.round((lng - 6.88) * 1818), y: Math.round((5.04 - lat) * 933) });
 
 const at = (id: string, name: string, area: string, lat: number, lng: number): Place => ({ id, name, area, lat, lng, ...mapXY(lat, lng) });
 
-// Landmarks around Port Harcourt, positioned from OpenStreetMap. Google Places Autocomplete replaces this list
-// once the backend exists; picked places get saved in the database.
+// The best-known landmarks of Port Harcourt, positioned from OpenStreetMap. They're suggested before you type anything and
+// come first in searches. Everywhere else in the state comes from the server (lib/server/places.ts).
 // Distances and times come from road routes (lib/routing.ts), fares from lib/pricing.ts.
 export const PLACES: Place[] = [
   at("gra2", "GRA Phase 2, Tombia Street", "GRA", 4.8213, 7.0045),
@@ -37,14 +37,11 @@ const extra = new Map<string, Place>();
 export const place = (id: string): Place => byId.get(id) ?? extra.get(id) ?? byId.get(DEFAULT_PICKUP) ?? PLACES[0];
 export const registerPlace = (p: Place) => void extra.set(p.id, p);
 
+/** A place found by searching, ready to use as a pickup or drop-off. */
+export const fromFound = ({ id, name, area, lat, lng }: FoundPlace): Place => at(id, name, area, lat, lng);
 
-
-export const nearestPlace = (lat: number, lng: number) =>
-  PLACES.reduce((best, p) => (Math.hypot(p.lat - lat, p.lng - lng) < Math.hypot(best.lat - lat, best.lng - lng) ? p : best), PLACES[0]);
-
-export const searchPlaces = (query: string, exclude?: string) => {
+/** Our own landmarks that match, for when the server can't be reached. */
+export const localPlaces = (query: string) => {
   const q = query.trim().toLowerCase();
-  return PLACES.filter(
-    (p) => p.id !== exclude && (!q || p.name.toLowerCase().includes(q) || p.area.toLowerCase().includes(q)),
-  );
+  return PLACES.filter((p) => !q || p.name.toLowerCase().includes(q) || p.area.toLowerCase().includes(q));
 };

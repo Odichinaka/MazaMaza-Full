@@ -3,18 +3,12 @@
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { GeoJSONSource, Map as MapLibreMap, Marker } from "maplibre-gl";
 import { useEffect, useRef, useState } from "react";
-import { CITY } from "@/lib/city";
 import type { MapProps } from "./map-view";
 import { StreetMap } from "./street-map";
+import { MAP_START, MAP_STYLE, MAP_WORKER } from "./style";
 
-// Real street map of the city: OpenStreetMap data drawn by MapLibre, with free OpenFreeMap tiles (no key needed).
+// Real street map: OpenStreetMap data drawn by MapLibre, with free OpenFreeMap tiles (no key needed).
 // Google Maps takes over when NEXT_PUBLIC_GOOGLE_MAPS_API_KEY is set.
-
-const STYLE = {
-  light: "https://tiles.openfreemap.org/styles/positron",
-  dark: "https://tiles.openfreemap.org/styles/dark",
-};
-const START: [number, number] = [CITY.center.lng, CITY.center.lat];
 
 type PinKind = "pickup" | "drop" | "vehicle" | "other" | "me";
 interface Pin {
@@ -65,13 +59,12 @@ export function RealMap(props: MapProps & { path?: [number, number][]; me?: { la
       .then((ml) => {
         if (cancelled || !box.current) return;
         lib.current = ml;
-        // Served from public/, copied there by scripts/copy-public-files.mjs.
-        ml.setWorkerUrl("/maplibre/maplibre-gl-worker.mjs");
+        ml.setWorkerUrl(MAP_WORKER);
         const dark = matchMedia("(prefers-color-scheme: dark)").matches;
         instance = new ml.Map({
           container: box.current,
-          style: dark ? STYLE.dark : STYLE.light,
-          center: START,
+          style: dark ? MAP_STYLE.dark : MAP_STYLE.light,
+          center: MAP_START,
           zoom: 11,
           attributionControl: { compact: true },
           dragRotate: false,

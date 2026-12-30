@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/controls";
 import { Logo } from "@/components/ui/display";
 import { Toaster } from "@/components/ui/toaster";
-import { CITY } from "@/lib/city";
+import { CITY, LOCALS } from "@/lib/city";
 import type { DocKey, SentFile } from "@/lib/documents";
 import { naira } from "@/lib/format";
 import { useStore } from "@/lib/store";
@@ -47,7 +47,7 @@ export default function DriverSignup() {
   const work = WORK[type];
   const DOCS = docsFor(type);
   const [rideClass, setRideClass] = useState<RideClass>("economy");
-  const [f, setF] = useState({ name: accountName, phone: accountPhone, nin: "", licence: "", vehicle: "", plate: "", gName: "", gPhone: "", gRel: "" });
+  const [f, setF] = useState({ city: CITY.name as string, name: accountName, phone: accountPhone, nin: "", licence: "", vehicle: "", plate: "", gName: "", gPhone: "", gRel: "" });
   const [picked, setFiles] = useState<Partial<Record<DocKey, SentFile>>>({});
   // Sending it again after we asked for a change: what we already have for this vehicle doesn't need sending twice.
   const before = useStore((s) => s.applications.find((a) => a.isMe));
@@ -56,7 +56,7 @@ export default function DriverSignup() {
   const selfieAt = useStore((s) => s.customer.faceCheckedAt);
   const files: Partial<Record<DocKey, SentFile>> = { ...onFile, ...picked, selfie: selfieAt ? { name: "Live selfie check passed", at: selfieAt } : undefined };
   const [agree, setAgree] = useState(false);
-  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
 
   const valid = [
     true,
@@ -75,7 +75,7 @@ export default function DriverSignup() {
     submit({
       name: f.name.trim(),
       phone: f.phone.trim(),
-      city: CITY.name,
+      city: f.city,
       vehicleType: type,
       rideClass: type === "car" ? rideClass : undefined,
       vehicle: f.vehicle.trim(),
@@ -180,13 +180,14 @@ export default function DriverSignup() {
             )}
             <div className="grid gap-1.5">
               <label htmlFor="city" className="text-[0.85rem] font-bold">
-                City
+                Where you&apos;ll mostly work
               </label>
-              <select id="city" className="min-h-11 rounded-xl border-[1.5px] border-line bg-surface px-3 font-semibold" defaultValue={CITY.name}>
-                <option>{CITY.name}</option>
-                <option disabled>Lagos (coming soon)</option>
-                <option disabled>Abuja (coming soon)</option>
+              <select id="city" className="min-h-11 rounded-xl border-[1.5px] border-line bg-surface px-3 font-semibold" value={f.city} onChange={set("city")}>
+                {LOCALS.map((l) => (
+                  <option key={l}>{l}</option>
+                ))}
               </select>
+              <p className="text-[0.78rem] text-muted">Your local government in {CITY.state}. You can take trips anywhere in the state.</p>
             </div>
             <p className="text-[0.84rem] text-muted">
               You&apos;ll need: your NIN, driver&apos;s licence, {type === "bike" ? "motorbike" : "car"} papers, a selfie, a photo of your {type === "bike" ? "motorbike" : "car"} and a guarantor.

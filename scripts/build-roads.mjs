@@ -1,51 +1,53 @@
-// Packs the area's roads into data/roads/port-harcourt.bin, which src/lib/server/roads.ts uses to work out routes.
-// Run `npm run roads` every few months to pick up new roads, then commit the file. To cover another city, change BOX.
-// Pass a file name to keep the raw download there and reuse it next time: `npm run roads -- raw.json.gz`.
+// Packs the roads of Rivers State, and 10 km around it, into data/roads/rivers.bin, which src/lib/server/roads.ts uses to
+// work out routes. Run `npm run roads` every few months to pick up new roads, then commit the file. The area comes from
+// src/lib/data/rivers.json, so to cover another state run `npm run places` for it first.
+// Pass a folder to keep the raw downloads there and reuse them next time: `npm run roads -- some-folder`.
 //
 // Road data © OpenStreetMap contributors, under the Open Database Licence (see data/roads/README.md).
 
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { brotliCompressSync, constants, gunzipSync, gzipSync } from "node:zlib";
+import { readFileSync, writeFileSync } from "node:fs";
+import { brotliCompressSync, constants } from "node:zlib";
+import { ask, boxes, simplify } from "./lib/osm.mjs";
 
-const BOX = "4.45,6.55,5.20,7.45"; // south, west, north, east: the city, about 40 km around it, and the airport
-const OUT = new URL("../data/roads/port-harcourt.bin", import.meta.url);
-const HOSTS = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter"];
+const OUT = new URL("../data/roads/rivers.bin", import.meta.url);
+/** Roads that dip over the border and back still join up. */
+const MARGIN_KM = 10;
+/** Asked for in this many parts, so no single answer is too big. */
+const PARTS = 4;
+/** Islands and creek towns have their own roads. Smaller scraps than this (km) are dropped. */
+const SMALLEST_KM = 1;
 
 // Empty-road speeds in km/h, the same ones OSRM uses for cars.
 const SPEED = {
   motorway: 90, motorway_link: 45, trunk: 85, trunk_link: 40, primary: 65, primary_link: 30, secondary: 55, secondary_link: 25,
-  tertiary: 40, tertiary_link: 20, unclassified: 25, residential: 25, living_street: 10, service: 15,
+  tertiary: 40, tertiary_link: 20, unclassified: 25, residential: 25,
+  living_street: 10, service: 15, road: 25,
+  // Many villages can only be reached by a track. Slow enough that nobody is sent down one to save time.
+  track: 12,
 }; // prettier-ignore
 const SURFACE = { cement: 80, compacted: 80, fine_gravel: 80, paving_stones: 60, metal: 60, bricks: 60, grass: 40, wood: 40, sett: 40, grass_paver: 40, gravel: 40, unpaved: 40, ground: 40, dirt: 40, pebblestone: 40, tartan: 40, cobblestone: 30, clay: 30, earth: 20, stone: 20, rocky: 20, sand: 20, mud: 10 }; // prettier-ignore
 const BLOCKS = "^(bollard|block|jersey_barrier|debris|log|chain|spikes)$";
 
-async function download() {
-  const kinds = Object.keys(SPEED).join("|");
-  const q = `[out:json][timeout:90];way["highway"~"^(${kinds})$"](${BOX})->.r;.r out body;node(w.r);out skel qt;node(w.r)["barrier"~"${BLOCKS}"];out ids;relation["restriction"](${BOX});out body;`;
-  for (const host of HOSTS) {
-    try {
-      const res = await fetch(host, { method: "POST", headers: { "User-Agent": "road-data-build/1.0", "Content-Type": "application/x-www-form-urlencoded" }, body: "data=" + encodeURIComponent(q), signal: AbortSignal.timeout(100_000) });
-      if (!res.ok) throw new Error(`answered ${res.status}`);
-      return await res.text();
-    } catch (e) {
-      console.warn(`${new URL(host).host}: ${e.message}`);
-    }
-  }
-  throw new Error("OpenStreetMap didn't answer. Try again in a few minutes.");
+const { outline } = JSON.parse(readFileSync(new URL("../src/lib/data/rivers.json", import.meta.url), "utf8"));
+const parts = boxes(outline.map((r) => [...r, r[0]]), MARGIN_KM);
+const kinds = Object.keys(SPEED).join("|");
+const elements = new Map(); // by type and id: neighbouring boxes share roads
+let mapDate = "unknown date";
+for (let i = 0; i < PARTS; i++) {
+  const some = parts.slice(Math.floor((i * parts.length) / PARTS), Math.floor(((i + 1) * parts.length) / PARTS));
+  const each = (what) => `(${some.map((b) => `${what}(${b});`).join("")})`;
+  const q = `[out:json][timeout:90];${each(`way["highway"~"^(${kinds})$"]`)}->.r;.r out body;node(w.r);out skel qt;node(w.r)["barrier"~"${BLOCKS}"];out ids;${each('relation["restriction"]')};out body;`;
+  const data = await ask(`roads${i}`, q, process.argv[2]);
+  mapDate = data.osm3s?.timestamp_osm_base ?? mapDate;
+  for (const e of data.elements) elements.set(`${e.type}${e.id}${e.type === "node" && e.lat === undefined ? "x" : ""}`, e);
 }
-
-const cache = process.argv[2];
-const raw = cache && existsSync(cache) ? gunzipSync(readFileSync(cache)).toString() : await download();
-if (cache && !existsSync(cache)) writeFileSync(cache, gzipSync(raw));
-const data = JSON.parse(raw);
-if (data.remark) throw new Error(data.remark); // Overpass reports a cut-short answer here.
 
 // ---------- Read ----------
 const pos = new Map(); // node id → [lng, lat]
 const blocked = new Set();
 const ways = [];
 const rules = [];
-for (const e of data.elements) {
+for (const e of elements.values()) {
   if (e.type === "node") {
     if (e.lat === undefined) blocked.add(e.id);
     else pos.set(e.id, [e.lon, e.lat]);
@@ -100,8 +102,8 @@ for (const { id, nodes, info } of usable) {
   }
 }
 
-// ---------- Keep the one network where every place can be reached from every other ----------
-function mainNetwork(list) {
+// ---------- Keep networks where every place can be reached from every other: the main one, and each island's own ----------
+function networks(list) {
   const ids = new Map();
   const idOf = (n) => ids.get(n) ?? (ids.set(n, ids.size), ids.size - 1);
   const out = [], into = []; // prettier-ignore
@@ -134,27 +136,14 @@ function mainNetwork(list) {
       for (const u of into[v] ?? []) if (group[u] < 0) { group[u] = g; stack.push(u); } // prettier-ignore
     }
   }
-  const main = sizes.indexOf(Math.max(...sizes));
-  return list.filter((e) => group[ids.get(e.a)] === main && group[ids.get(e.b)] === main);
+  const km = new Float64Array(sizes.length);
+  const own = (e) => (group[ids.get(e.a)] === group[ids.get(e.b)] ? group[ids.get(e.a)] : -1);
+  for (const e of list) if (own(e) >= 0) km[own(e)] += e.m / 1000;
+  return { list: list.filter((e) => own(e) >= 0 && km[own(e)] >= SMALLEST_KM), count: km.filter((k) => k >= SMALLEST_KM).length };
 }
 const all = edges.length;
-edges = mainNetwork(edges);
-
-/** Drops points that sit within `tol` metres of the line without them (Douglas–Peucker). */
-function simplify(pts, tol = 2) {
-  if (pts.length < 3) return pts;
-  const [a, b] = [pts[0], pts[pts.length - 1]]; // prettier-ignore
-  const cos = Math.cos((a[1] * Math.PI) / 180);
-  const bx = (b[0] - a[0]) * cos, by = b[1] - a[1], len = bx * bx + by * by; // prettier-ignore
-  let worst = 0, at = 0; // prettier-ignore
-  for (let i = 1; i < pts.length - 1; i++) {
-    const px = (pts[i][0] - a[0]) * cos, py = pts[i][1] - a[1]; // prettier-ignore
-    const t = len ? Math.max(0, Math.min(1, (px * bx + py * by) / len)) : 0;
-    const d = Math.hypot(px - bx * t, py - by * t) * 111_195;
-    if (d > worst) { worst = d; at = i; } // prettier-ignore
-  }
-  return worst <= tol ? [a, b] : [...simplify(pts.slice(0, at + 1), tol).slice(0, -1), ...simplify(pts.slice(at), tol)];
-}
+const joined = networks(edges);
+edges = joined.list;
 
 // ---------- Number the junctions so neighbours sit close together, which packs smaller ----------
 const cell = (n) => { const [x, y] = pos.get(n); return Math.floor(y / 0.01) * 1e4 + Math.floor(x / 0.01); }; // prettier-ignore
@@ -227,4 +216,4 @@ for (const b of bans) b.split(",").forEach((d) => uint(Number(d)));
 const packed = brotliCompressSync(Buffer.from(bytes), { params: { [constants.BROTLI_PARAM_QUALITY]: 11, [constants.BROTLI_PARAM_SIZE_HINT]: bytes.length } });
 writeFileSync(OUT, packed);
 const km = Math.round(edges.reduce((s, e) => s + e.m, 0) / 1000);
-console.log(`${km.toLocaleString("en")} km of road: ${nodes.length} junctions, ${edges.length} of ${all} stretches kept, ${bans.size} banned turns, ${blocked.size} blocked points. ${(packed.length / 1e6).toFixed(2)} MB. Map data from ${data.osm3s?.timestamp_osm_base ?? "unknown date"}.`);
+console.log(`${km.toLocaleString("en")} km of road: ${nodes.length} junctions, ${edges.length} of ${all} stretches kept, ${bans.size} banned turns, ${blocked.size} blocked points, ${joined.count} separate networks. ${(packed.length / 1e6).toFixed(2)} MB. Map data from ${mapDate}.`);

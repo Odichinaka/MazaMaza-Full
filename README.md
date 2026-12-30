@@ -1,7 +1,7 @@
 # Maza-Maza web app
 
-Ride hailing and dispatch where the customer and driver agree the fare. Launching in **Port Harcourt** only:
-the city, its service area and its landmarks live in `src/lib/city.ts` and `src/lib/data/places.ts`.
+Ride hailing and dispatch where the customer and driver agree the fare. It covers **Rivers State**, starting from
+Port Harcourt: the area lives in `src/lib/city.ts`, and the best-known landmarks in `src/lib/data/places.ts`.
 Customers make an offer, drivers accept or counter, and drivers pay a **day ticket**
 instead of commission. Ticket prices and limits are set in Admin → Settings.
 
@@ -65,13 +65,18 @@ the report. The app says exactly that. If it reached nobody, or doesn't hear wit
 **Maps, routes and fares** work without any keys:
 - Street maps are OpenStreetMap via [OpenFreeMap](https://openfreemap.org) tiles and MapLibre. Its web
   worker is copied to `public/maplibre/` after `npm install` (`scripts/copy-public-files.mjs`).
+- People can search for about 2,500 towns, villages, landmarks and roads across the state (`src/lib/server/places.ts`, from
+  `data/places`), with room for spelling slips, or put a pin on the map (`src/components/map/pick-on-map.tsx`). Run
+  `npm run places` every few months to pick up new ones.
 - Road distances, times and the route line are worked out by the app itself (`src/lib/server/roads.ts`) from
   OpenStreetMap roads in `data/roads`, and cached on the device (`src/lib/routing.ts`). Run `npm run roads` every few
   months to pick up new roads.
+- Some creek and island towns have no road to the rest of the state. The app says so to the passenger and the driver
+  (`src/components/ui/road-notice.tsx`), and calls the distance, time and fare a guess.
 - "Use my location" names your spot with [Photon](https://photon.komoot.io) (OpenStreetMap search).
 - The recommended fare is in `src/lib/pricing.ts`: base + fuel (km ÷ km/L × pump price) + upkeep per km +
   driver's time per minute, plus rush hour, late night, an airport fee and a minimum fare. Times use the usual traffic for
-  that hour, not a live reading: that needs a paid map service.
+  that hour, heavier in the city than outside it, not a live reading: that needs a paid map service.
 
 ## Screens
 

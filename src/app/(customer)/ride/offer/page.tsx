@@ -10,6 +10,7 @@ import { FareGuide, TripFacts } from "@/components/customer/fare-guide";
 import { ModeSwitch } from "@/components/customer/parts";
 import { Button } from "@/components/ui/button";
 import { Chip, NairaStepper } from "@/components/ui/controls";
+import { RoadNotice } from "@/components/ui/road-notice";
 import { MapView } from "@/components/map/map-view";
 import { useNearby } from "@/hooks/use-nearby";
 import { useNow } from "@/hooks/use-now";
@@ -116,7 +117,8 @@ export default function OfferPage() {
           </Link>
         )}
         {d.flight && <FlightSummary flight={d.flight} pickupAt={scheduledFor} />}
-        <TripFacts quote={q.quote} startAt={startAt} />
+        <TripFacts quote={q.quote} route={q.route} startAt={startAt} />
+        <RoadNotice route={q.route} from={a.name} to={b.name} />
         <ModeSwitch />
         <WhenPicker value={scheduledFor} onChange={(t) => setDraft({ scheduledFor: t })} now={now} hint={nearText} />
         {d.mode === "ride" && <ClassPicker route={q.route} a={a} b={b} at={at} value={rideClass} onChange={(c) => setDraft({ rideClass: c })} />}

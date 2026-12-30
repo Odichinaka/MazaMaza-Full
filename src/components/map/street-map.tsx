@@ -5,7 +5,8 @@ import { DEFAULT_PICKUP, place } from "@/lib/data/places";
 import { curveControl, type MapPoint } from "@/lib/geo";
 import type { MapProps } from "./map-view";
 
-// A simple drawn map of the city, used only when the browser can't run the real map.
+// A simple drawn map of the city, used only when the browser can't run the real map. Trips outside the city show as
+// pins and a line, since only the city is drawn.
 
 function viewBoxFor(points: { x: number; y: number }[], aspect: number, minW: number, shift: number) {
   const xs = points.map((p) => p.x);
@@ -20,8 +21,10 @@ function viewBoxFor(points: { x: number; y: number }[], aspect: number, minW: nu
   else h = w / aspect;
   const cx = (x0 + x1) / 2;
   const cy = (y0 + y1) / 2 + h * shift;
-  const x = Math.max(-60, Math.min(460 - w, cx - w / 2));
-  const y = Math.max(-40, Math.min(320 - h, cy - h / 2));
+  // Keep to the drawn part, unless the trip leaves it.
+  const inCity = x0 >= 0 && x1 <= 400 && y0 >= 0 && y1 <= 280;
+  const x = inCity ? Math.max(-60, Math.min(460 - w, cx - w / 2)) : cx - w / 2;
+  const y = inCity ? Math.max(-40, Math.min(320 - h, cy - h / 2)) : cy - h / 2;
   return `${x.toFixed(1)} ${y.toFixed(1)} ${w.toFixed(1)} ${h.toFixed(1)}`;
 }
 
@@ -62,7 +65,7 @@ const line = (ids: string[]) =>
 function Base() {
   return (
     <>
-      <rect className="m-land" x="-200" y="-200" width="840" height="700" />
+      <rect className="m-land" x="-3000" y="-3000" width="7000" height="7000" />
       <path className="m-water" d="M-200 262C-40 250 60 268 150 262C215 258 255 270 300 262C360 252 420 236 480 228L480 500L-200 500Z" />
       <path className="m-water" d="M-60 200C-20 210 0 230 10 262L-60 262Z" />
       <path className="m-road" d={MINOR.map(line).join("")} />

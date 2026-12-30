@@ -127,5 +127,8 @@ names the record (`POST /api/push/event`); the server reads it, checks the calle
 
 ## Routing
 
+`GET /api/places?q=text&near=lat,lng` finds places in Rivers State by name from `data/places` (`src/lib/server/places.ts`), and
+`?at=lat,lng` says which town and local government a spot is in.
+
 `GET /api/route?from=lng,lat&to=lng,lat` works out the road route from `data/roads` (`src/lib/server/roads.ts`). If
 `ROUTING_URL` is set, that OSRM server (`deploy/osrm`) is asked first.

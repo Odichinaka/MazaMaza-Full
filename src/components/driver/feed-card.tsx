@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Chip, NairaStepper } from "@/components/ui/controls";
 import { Avatar, Pill, RouteDots } from "@/components/ui/display";
+import { RoadNotice } from "@/components/ui/road-notice";
 import { useQuote } from "@/hooks/use-quote";
 import { place } from "@/lib/data/places";
 import { clock, dayLabel, firstName, naira } from "@/lib/format";
@@ -66,6 +67,7 @@ export function FeedCard({ req, now, nextJob }: { req: RideRequest; now: number;
         </div>
       </div>
       <RouteDots from={a.name} to={b.name} meta={[q ? `${q.trip.km} km · ${q.trip.minutes} min trip` : "", req.parcel, ...req.notes].filter(Boolean).join(" · ")} />
+      {q && <RoadNotice route={q.route} from={a.name} to={b.name} driver />}
       {req.scheduledFor && (
         <p className="flex items-center gap-2 rounded-xl bg-danfo-soft px-3 py-2 text-[0.8rem] font-semibold">
           {req.flight ? <Plane size={16} aria-hidden /> : <CalendarClock size={16} aria-hidden />}

@@ -15,7 +15,7 @@ import { getSettings } from "@/lib/server/wallet";
 
 export const metadata: Metadata = {
   title: { absolute: "Maza-Maza: name your price" },
-  description: "Rides and deliveries in Port Harcourt at the price you agree. Drivers keep every naira.",
+  description: "Rides and deliveries in Port Harcourt and across Rivers State at the price you agree. Drivers keep every naira.",
 };
 
 // The build has no database access, so it starts from the standard prices. If a later read fails, Next keeps the last good page.

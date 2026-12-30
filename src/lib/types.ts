@@ -25,6 +25,19 @@ export interface Place {
   y: number;
 }
 
+/** What a searched-for place is: a town, a part of one, a village, a landmark or business, or a road. */
+export type PlaceKind = "town" | "area" | "village" | "spot" | "road";
+
+/** A place found by searching. `area` says where it is: "Bodo, Gokana". */
+export interface FoundPlace {
+  id: string;
+  name: string;
+  kind: PlaceKind;
+  area: string;
+  lat: number;
+  lng: number;
+}
+
 export interface Person {
   id: string;
   name: string;

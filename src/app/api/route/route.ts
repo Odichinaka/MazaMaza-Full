@@ -1,10 +1,11 @@
 /**
  * Road route between two points, for prices, trip times and the line on the map:
- *   GET /api/route?from=<lng>,<lat>&to=<lng>,<lat>  →  { km, freeFlowMin, path: [[lng, lat], …] }
+ *   GET /api/route?from=<lng>,<lat>&to=<lng>,<lat>  →  { km, freeFlowMin, path: [[lng, lat], …], offRoad: [from, to] }
+ * `offRoad` is how far, in metres, each end is from the road it was joined to.
  *
  * Worked out here from the area's road data (lib/server/roads), so it needs no other service. If ROUTING_URL names an
- * OSRM server (the self-hosted one in deploy/osrm, e.g. http://osrm:5000), that's asked first. A place too far from any
- * road we know gets a 404, and the app keeps its straight-line estimate.
+ * OSRM server (the self-hosted one in deploy/osrm, e.g. http://osrm:5000), that's asked first. When no road we
+ * know joins the two (an island, or a creek town), the answer is a 404 and the app says so.
  */
 
 import { findRoute } from "@/lib/server/roads";
@@ -26,6 +27,7 @@ interface Found {
   metres: number;
   seconds: number;
   path: [number, number][];
+  offRoad: [number, number];
 }
 
 async function askServer(base: string, from: string, to: string): Promise<Found | null> {
@@ -34,9 +36,9 @@ async function askServer(base: string, from: string, to: string): Promise<Found 
     signal: AbortSignal.timeout(8000),
     cache: "no-store",
   });
-  const j = (await res.json()) as { routes?: { distance: number; duration: number; geometry: { coordinates: [number, number][] } }[] };
+  const j = (await res.json()) as { waypoints?: { distance: number }[]; routes?: { distance: number; duration: number; geometry: { coordinates: [number, number][] } }[] };
   const r = j.routes?.[0];
-  return res.ok && r ? { metres: r.distance, seconds: r.duration, path: r.geometry.coordinates } : null;
+  return res.ok && r ? { metres: r.distance, seconds: r.duration, path: r.geometry.coordinates, offRoad: [j.waypoints?.[0]?.distance ?? 0, j.waypoints?.[1]?.distance ?? 0] } : null;
 }
 
 function thin(points: [number, number][]): [number, number][] {
@@ -61,8 +63,8 @@ export async function GET(req: Request) {
     const base = process.env.ROUTING_URL?.trim().replace(/\/$/, "");
     const ends = [from, to].map((p) => p.split(",").map(Number) as [number, number]);
     const r = (base && (await askServer(base, from, to).catch(() => null))) || (await findRoute(ends[0], ends[1]));
-    if (!r) return Response.json({ error: "No route found." }, { status: 404 });
-    const body = JSON.stringify({ km: Math.round(r.metres / 100) / 10, freeFlowMin: r.seconds / 60, path: thin(r.path) });
+    if (!r) return Response.json({ error: "No road we know of joins these places." }, { status: 404 });
+    const body = JSON.stringify({ km: Math.round(r.metres / 100) / 10, freeFlowMin: r.seconds / 60, path: thin(r.path), offRoad: r.offRoad.map(Math.round) });
     if (cache.size > 5000) cache.delete(cache.keys().next().value as string);
     cache.set(key, { at: Date.now(), body });
     return new Response(body, { headers });

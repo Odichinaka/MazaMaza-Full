@@ -4,11 +4,12 @@ import { Clock, Plane, PlaneLanding, PlaneTakeoff } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Page, PageHeader } from "@/components/app/layout-parts";
+import { PlaceField } from "@/components/customer/place-finder";
 import { Button } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/controls";
 import { useNow } from "@/hooks/use-now";
 import { AIRPORT_ID, airport, fromInputValue, MIN_LEAD_MIN, planArrival, planDeparture, toInputValue } from "@/lib/airport";
-import { DEFAULT_PICKUP, PLACES, place } from "@/lib/data/places";
+import { DEFAULT_PICKUP, place } from "@/lib/data/places";
 import { clock, dayLabel, minutesLabel } from "@/lib/format";
 import { useRoute } from "@/lib/routing";
 import { useStore } from "@/lib/store";
@@ -36,7 +37,6 @@ export default function AirportPage() {
   const plan = dir === "to" ? planDeparture(flight, place(fromId)) : planArrival(flight, toId ? place(toId) : undefined);
   const pickupNow = plan.pickupAt < now + MIN_LEAD_MIN * MIN;
   const tooLate = dir === "to" && (plan.beAtAirportBy ?? 0) < now;
-  const choices = [...PLACES, ...s.customPlaces].filter((p) => p.id !== AIRPORT_ID);
 
   const go = () => {
     const scheduledFor = pickupNow ? null : plan.pickupAt;
@@ -99,16 +99,7 @@ export default function AirportPage() {
           <input type="checkbox" checked={international} onChange={(e) => setInternational(e.target.checked)} className="size-5 accent-[var(--ink)]" />
         </label>
         {dir === "to" ? (
-          <label className="grid gap-1 text-[0.85rem] font-bold">
-            Pick me up at
-            <select value={fromId} onChange={(e) => setFromId(e.target.value)} className="min-h-11 rounded-xl border-[1.5px] border-line bg-surface px-3 font-semibold">
-              {choices.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          </label>
+          <PlaceField id="from" label="Pick me up at" value={fromId} exclude={AIRPORT_ID} onChange={setFromId} />
         ) : (
           <p className="text-[0.85rem]">
             <b>Going to:</b> {toId ? place(toId).name : "you'll choose next"}

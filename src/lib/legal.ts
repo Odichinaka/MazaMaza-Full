@@ -48,7 +48,7 @@ export const TERMS: LegalDoc = {
         {
           list: [
             "You must be 18 or older.",
-            "Maza-Maza works in Port Harcourt for now. Trips must start in our service area.",
+            "Maza-Maza covers Rivers State for now. Trips must start in the state.",
             "You need a Nigerian mobile number, and you must give true and up-to-date details.",
             "One account per person. Your account is personal: don’t share it or let anyone else use it.",
           ],

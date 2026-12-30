@@ -111,7 +111,7 @@ export default function SettingsAdmin() {
   const example = valid ? { car: quoteFor(a, b, "ride", now, draft), bike: quoteFor(a, b, "send", now, draft) } : null;
 
   return (
-    <AdminPage title="Settings" sub={`Prices and limits for ${CITY.name}. Changes apply to new tickets and requests straight away.`}>
+    <AdminPage title="Settings" sub={`Prices and limits for ${CITY.state}. Changes apply to new tickets and requests straight away.`}>
       <form
         className="grid max-w-2xl gap-8"
         onSubmit={(e) => {

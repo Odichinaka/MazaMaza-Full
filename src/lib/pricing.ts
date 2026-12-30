@@ -7,6 +7,7 @@
 //   time   = trip minutes in the usual traffic at that hour × the driver's time per minute
 // Every rate lives in Admin → Settings so it can follow the pump price.
 
+import { CITY } from "./city";
 import { RIDE_CLASSES } from "./ride-classes";
 import type { Mode, Place, RideClass, Settings, VehicleType } from "./types";
 
@@ -74,6 +75,8 @@ export type TrafficPeriod = "night" | "morning_rush" | "evening_rush" | "day" | 
  * Port Harcourt's jams build on Ikwerre Road, Aba Road and around Garrison and Rumuokoro at rush hour.
  */
 const TRAFFIC: Record<TrafficPeriod, number> = { night: 1.2, morning_rush: 2.3, evening_rush: 2.5, day: 1.6, weekend: 1.4 };
+/** Outside the city there are few jams, but checkpoints, markets and bad patches still slow a trip. */
+const OPEN_ROAD: Record<TrafficPeriod, number> = { night: 1.15, morning_rush: 1.35, evening_rush: 1.4, day: 1.25, weekend: 1.2 };
 
 /** Said beside a drive time. It's the usual traffic for the hour: nobody measures today's. */
 export const TRAFFIC_LABEL: Record<TrafficPeriod, string> = {
@@ -100,6 +103,28 @@ export function trafficPeriod(at: number): TrafficPeriod {
 export interface RouteSize {
   km: number;
   freeFlowMin: number;
+  /** How much of it is in the built-up city, 0 to 1. All of it, if not given. */
+  city?: number;
+}
+
+/** How much of a line of [lng, lat] points is within the built-up city. */
+export function cityShare(path: [number, number][]) {
+  const kx = Math.cos((CITY.center.lat * Math.PI) / 180) * 111.195;
+  let all = 0;
+  let city = 0;
+  for (let i = 1; i < path.length; i++) {
+    const [ax, ay] = path[i - 1];
+    const [bx, by] = path[i];
+    const km = Math.hypot((bx - ax) * kx, (by - ay) * 111.195);
+    // Long straight pieces can cross the city's edge, so they're looked at a kilometre at a time.
+    const steps = Math.max(1, Math.ceil(km));
+    for (let n = 0; n < steps; n++) {
+      const t = (n + 0.5) / steps;
+      if (Math.hypot((ax + (bx - ax) * t - CITY.center.lng) * kx, (ay + (by - ay) * t - CITY.center.lat) * 111.195) < CITY.trafficKm) city += km / steps;
+    }
+    all += km;
+  }
+  return all ? Math.round((city / all) * 100) / 100 : 1;
 }
 
 export interface TripEstimate {
@@ -116,9 +141,12 @@ export function estimateTrip(route: RouteSize, mode: Mode, at: number): TripEsti
 }
 
 /** Minutes left on part of a trip, down to the last one. */
-export const legMinutes = (route: RouteSize, mode: Mode, at: number) =>
-  Math.max(1, Math.round(route.freeFlowMin * TRAFFIC[trafficPeriod(at)] * (mode === "send" ? 0.75 : 1)));
-
+export function legMinutes(route: RouteSize, mode: Mode, at: number) {
+  const period = trafficPeriod(at);
+  const city = route.city ?? 1;
+  const slower = city * TRAFFIC[period] + (1 - city) * OPEN_ROAD[period];
+  return Math.max(1, Math.round(route.freeFlowMin * slower * (mode === "send" ? 0.75 : 1)));
+}
 
 /** Port Harcourt International Airport, Omagwa. */
 const AIRPORT = { lat: 5.0165, lng: 6.9518 };

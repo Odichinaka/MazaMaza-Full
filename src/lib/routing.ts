@@ -6,7 +6,7 @@
 // Until a route arrives, a straight-line estimate stands in, so prices and times never wait on the network.
 
 import { useEffect, useSyncExternalStore } from "react";
-import type { RouteSize } from "./pricing";
+import { cityShare, type RouteSize } from "./pricing";
 
 /** Anything with an id and a position: a place, or a pin on the map. */
 export interface Stop {
@@ -20,9 +20,16 @@ export interface Route extends RouteSize {
   path: [number, number][];
   /** False while it's still the straight-line estimate. */
   road: boolean;
+  /** No road we know of joins the two (an island or creek town), so the straight-line estimate is all there is. */
+  noRoad?: boolean;
+  /** How far, in km, each end is from the nearest road, when that's a real distance: over water, or on foot. */
+  gap?: { from?: number; to?: number };
 }
 
-const STORAGE_KEY = "maza-routes-v1";
+/** Pins are rarely right on a road. Past this many metres, the last stretch isn't by any road we know. */
+const GAP_M = 500;
+
+const STORAGE_KEY = "maza-routes-v2";
 
 let cache: Record<string, Route> | null = null;
 let version = 0;
@@ -59,7 +66,7 @@ function load() {
 
 function save() {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(Object.fromEntries(Object.entries(cache ?? {}).filter(([k]) => !isLive(k)))));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(Object.fromEntries(Object.entries(cache ?? {}).filter(([k, r]) => !isLive(k) && !r.noRoad))));
   } catch {}
 }
 
@@ -74,7 +81,8 @@ export function straightKm(a: { lat: number; lng: number }, b: { lat: number; ln
 /** City roads wind about a third longer than a straight line; empty-road speed averages about 45 km/h. */
 function estimate(a: Stop, b: Stop): Route {
   const km = round1(straightKm(a, b) * 1.35);
-  return { km, freeFlowMin: (km / 45) * 60, path: [[a.lng, a.lat], [b.lng, b.lat]], road: false };
+  const path: Route["path"] = [[a.lng, a.lat], [b.lng, b.lat]];
+  return { km, freeFlowMin: (km / 45) * 60, path, road: false, city: cityShare(path) };
 }
 
 /** The best route known right now. Safe to call anywhere, including outside React. */
@@ -84,7 +92,7 @@ export function knownRoute(a: Stop, b: Stop): Route {
   const hit = c[keyOf(a, b)];
   if (hit) return hit;
   const back = c[keyOf(b, a)];
-  if (back) return { ...back, path: [...back.path].reverse() };
+  if (back) return { ...back, path: [...back.path].reverse(), gap: back.gap && { from: back.gap.to, to: back.gap.from } };
   const near = isLive(a.id) ? lastLive.get(b.id) : undefined;
   return near && straightKm(near.from, a) < 0.6 ? near.route : estimate(a, b);
 }
@@ -105,11 +113,16 @@ export function requestRoute(a: Stop, b: Stop) {
   if (c[key] || c[keyOf(b, a)] || pending.has(key)) return;
   pending.add(key);
   fetch(`/api/route?from=${a.lng},${a.lat}&to=${b.lng},${b.lat}`)
-    .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-    .then((r: { km: number; freeFlowMin: number; path: [number, number][] }) => {
-      if (!r?.path?.length) return;
+    // 404 is an answer too: there's no road between them.
+    .then((r) => (r.ok ? r.json() : r.status === 404 ? null : Promise.reject(new Error(String(r.status)))))
+    .then((r: { km: number; freeFlowMin: number; path: [number, number][]; offRoad?: [number, number] } | null) => {
+      if (r && !r.path?.length) return;
       const all = load();
-      all[key] = { km: round1(r.km), freeFlowMin: r.freeFlowMin, path: thin(r.path), road: true };
+      if (r) {
+        const [from, to] = (r.offRoad ?? [0, 0]).map((m) => (m > GAP_M ? round1(m / 1000) : undefined));
+        const path = thin(r.path);
+        all[key] = { km: round1(r.km), freeFlowMin: r.freeFlowMin, path, road: true, city: cityShare(path), ...((from || to) && { gap: { from, to } }) };
+      } else all[key] = { ...estimate(a, b), noRoad: true };
       if (isLive(key)) {
         lastLive.set(b.id, { from: a, route: all[key] });
         Object.keys(all).filter(isLive).slice(0, -MAX_LIVE).forEach((k) => delete all[k]);

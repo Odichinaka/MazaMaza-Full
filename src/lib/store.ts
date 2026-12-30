@@ -366,7 +366,13 @@ export const useStore = create<Store>()(
         setPassword: (p) => set((s) => ({ customer: { ...s.customer, password: p ?? undefined } })),
         addPlace: (p) => {
           registerPlace(p);
-          set((s) => ({ customPlaces: [p, ...s.customPlaces.filter((x) => x.id !== p.id)].slice(0, 30) }));
+          // Keep the latest 30, and any older one still in use: without it, a saved home would turn into the default pickup.
+          set((s) => {
+            const { draft, savedPlaces } = s.customer;
+            const used = new Set([draft.pickupId, draft.dropId, ...savedPlaces.map((x) => x.placeId), ...[...s.requests, ...s.trips].flatMap((x) => [x.pickupId, x.dropId])]);
+            const rest = s.customPlaces.filter((x) => x.id !== p.id);
+            return { customPlaces: [p, ...rest.filter((x, i) => i < 29 || used.has(x.id))] };
+          });
         },
         startScheduledTrip: (tripId) => {
           const t = get().trips.find((x) => x.id === tripId);
