@@ -1,6 +1,6 @@
 /**
  * Places anywhere in Rivers State, for the search box and for naming a spot on the map:
- *   GET /api/places?q=<text>&near=<lat>,<lng>  →  { places: [{ id, name, kind, area, lat, lng }, …] }
+ *   GET /api/places?q=<text>&near=<lat>,<lng>  →  { places: [{ id, name, kind, area, lat, lng, rough? }, …] }
  *   GET /api/places?at=<lat>,<lng>             →  { near?, km?, local? }
  */
 

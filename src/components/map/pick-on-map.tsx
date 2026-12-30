@@ -13,9 +13,9 @@ import { MAP_START, MAP_STYLE, MAP_WORKER } from "./style";
 
 /**
  * A full-screen map of the state with a pin fixed in the middle: move the map until the pin is on the spot. For anywhere
- * that has no name to search for.
+ * that has no name to search for, and for places we only know roughly (`about`).
  */
-export function PickOnMap({ title, start, onPick, onClose }: { title: string; start?: { lat: number; lng: number }; onPick: (p: Place) => void; onClose: () => void }) {
+export function PickOnMap({ title, start, about, onPick, onClose }: { title: string; start?: { lat: number; lng: number }; about?: Place; onPick: (p: Place) => void; onClose: () => void }) {
   const box = useRef<HTMLDivElement>(null);
   const dialog = useRef<HTMLDivElement>(null);
   const [from] = useState(start);
@@ -72,7 +72,7 @@ export function PickOnMap({ title, start, onPick, onClose }: { title: string; st
     if (!covered) return;
     let current = true;
     const t = setTimeout(() => {
-      placeFromPin(spot).then((p) => {
+      placeFromPin(spot, about).then((p) => {
         if (current) setNamed(p);
       });
     }, 500);
@@ -80,7 +80,7 @@ export function PickOnMap({ title, start, onPick, onClose }: { title: string; st
       current = false;
       clearTimeout(t);
     };
-  }, [spot, covered]);
+  }, [spot, covered, about]);
 
   useEffect(() => {
     dialog.current?.focus();
@@ -102,10 +102,15 @@ export function PickOnMap({ title, start, onPick, onClose }: { title: string; st
           <X size={20} />
         </button>
       </div>
+      {about && !failed && (
+        <p className="bg-danfo-soft px-4 py-2 text-[0.84rem]">
+          We only know roughly where <b>{about.name}</b> is. Check the pin, and move the map if it isn&apos;t on the exact spot.
+        </p>
+      )}
       <div className="relative min-h-0 flex-1 bg-[var(--map-land)]">
         <div ref={box} className="size-full" />
         {failed ? (
-          <p className="absolute inset-x-6 top-1/3 text-center font-semibold">The map can&apos;t open on this device. Go back and search for the place instead.</p>
+          <p className="absolute inset-x-6 top-1/3 text-center font-semibold">The map can&apos;t open on this device. Go back and search for {about ? `a street or landmark near ${about.name}` : "the place"} instead.</p>
         ) : (
           <div className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-[92%]" aria-hidden>
             <MapPin size={44} className="fill-danfo text-ink drop-shadow-md" strokeWidth={1.8} />
@@ -124,7 +129,7 @@ export function PickOnMap({ title, start, onPick, onClose }: { title: string; st
             disabled={!covered || choosing}
             onClick={async () => {
               setChoosing(true);
-              onPick(known ?? (await placeFromPin(spot)));
+              onPick(known ?? (await placeFromPin(spot, about)));
             }}
           >
             {choosing ? "One moment…" : "Choose this spot"}

@@ -65,9 +65,10 @@ the report. The app says exactly that. If it reached nobody, or doesn't hear wit
 **Maps, routes and fares** work without any keys:
 - Street maps are OpenStreetMap via [OpenFreeMap](https://openfreemap.org) tiles and MapLibre. Its web
   worker is copied to `public/maplibre/` after `npm install` (`scripts/copy-public-files.mjs`).
-- People can search for about 2,500 towns, villages, landmarks and roads across the state (`src/lib/server/places.ts`, from
-  `data/places`), with room for spelling slips, or put a pin on the map (`src/components/map/pick-on-map.tsx`). Run
-  `npm run places` every few months to pick up new ones.
+- People can search for about 2,650 towns, villages, landmarks and roads across the state (`src/lib/server/places.ts`, from
+  `data/places`), with room for spelling slips, or put a pin on the map (`src/components/map/pick-on-map.tsx`). The names
+  come from OpenStreetMap, with the ones it's missing from Wikidata. Run `npm run places` every few months to pick up new
+  ones. Where we only know roughly where a place is (Mile 3, say), choosing it opens the map to check the spot first.
 - Road distances, times and the route line are worked out by the app itself (`src/lib/server/roads.ts`) from
   OpenStreetMap roads in `data/roads`, and cached on the device (`src/lib/routing.ts`). Run `npm run roads` every few
   months to pick up new roads.

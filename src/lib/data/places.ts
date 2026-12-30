@@ -38,7 +38,7 @@ export const place = (id: string): Place => byId.get(id) ?? extra.get(id) ?? byI
 export const registerPlace = (p: Place) => void extra.set(p.id, p);
 
 /** A place found by searching, ready to use as a pickup or drop-off. */
-export const fromFound = ({ id, name, area, lat, lng }: FoundPlace): Place => at(id, name, area, lat, lng);
+export const fromFound = ({ id, name, area, lat, lng, rough }: FoundPlace): Place => ({ ...at(id, name, area, lat, lng), ...(rough && { rough }) });
 
 /** Our own landmarks that match, for when the server can't be reached. */
 export const localPlaces = (query: string) => {

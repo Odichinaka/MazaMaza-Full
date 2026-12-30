@@ -23,6 +23,8 @@ export interface Place {
   /** Position on the fallback street map (0–400 × 0–280). */
   x: number;
   y: number;
+  /** Only in search results: we know roughly where it is, so the person puts the pin on the exact spot before it's used. */
+  rough?: true;
 }
 
 /** What a searched-for place is: a town, a part of one, a village, a landmark or business, or a road. */
@@ -36,6 +38,8 @@ export interface FoundPlace {
   area: string;
   lat: number;
   lng: number;
+  /** Its position isn't backed up by anything else, so it may be a kilometre or two out. */
+  rough?: true;
 }
 
 export interface Person {

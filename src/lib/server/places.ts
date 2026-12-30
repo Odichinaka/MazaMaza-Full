@@ -1,5 +1,5 @@
 // Finds places anywhere in Rivers State by name, and says what a spot on the map is near. No outside service: what people
-// search for never leaves our own server. The names come from data/places/rivers.json (OpenStreetMap, collected by
+// search for never leaves our own server. The names come from data/places/rivers.json (OpenStreetMap and Wikidata, collected by
 // scripts/build-places.mjs), plus the hand-placed landmarks in lib/data/places.ts.
 
 import { readFile } from "node:fs/promises";
@@ -39,17 +39,17 @@ const nameOf = (s: string) => ({ text: simple(s), words: simple(s).split(" ") })
 const km = (aLat: number, aLng: number, bLat: number, bLng: number) => Math.hypot((aLng - bLng) * Math.cos((aLat * Math.PI) / 180), aLat - bLat) * 111.195;
 
 async function load(): Promise<Index> {
-  const raw = JSON.parse(await readFile(dataFile("places", "rivers.json"), "utf8")) as { locals: Index["locals"]; places: [string, string, string, PlaceKind, string, number, number][] };
-  const entry = (id: string, name: string, alt: string, kind: PlaceKind, area: string, lat: number, lng: number, ours = false): Entry => ({
-    id, name, kind, area, lat, lng, ours,
+  const raw = JSON.parse(await readFile(dataFile("places", "rivers.json"), "utf8")) as { locals: Index["locals"]; places: [string, string, string, PlaceKind, string, number, number, 1?][] };
+  const entry = (id: string, name: string, alt: string, kind: PlaceKind, area: string, lat: number, lng: number, rough?: 1, ours = false): Entry => ({
+    id, name, kind, area, lat, lng, ours, ...(rough && { rough: true }),
     names: [name, ...(alt ? alt.split("; ") : [])].map(nameOf),
     areaWords: simple(area).split(" "),
     local: simple(area.split(", ").at(-1) ?? ""),
   }); // prettier-ignore
-  const own = PLACES.map((p) => entry(p.id, p.name, "", "spot", p.area, p.lat, p.lng, true));
+  const own = PLACES.map((p) => entry(p.id, p.name, "", "spot", p.area, p.lat, p.lng, undefined, true));
   // Our own landmarks win over the map's copy of the same one: airport trips, for one, go by its id.
   const rest = raw.places.map((p) => entry(...p)).filter((e) => !own.some((o) => o.names[0].text === e.names[0].text && km(o.lat, o.lng, e.lat, e.lng) < 1.5));
-  return { entries: [...own, ...rest], homes: rest.filter((e) => e.kind !== "spot" && e.kind !== "road"), locals: raw.locals };
+  return { entries: [...own, ...rest], homes: rest.filter((e) => e.kind !== "spot" && e.kind !== "road" && !e.rough), locals: raw.locals };
 }
 
 let index: Promise<Index> | null = null;
@@ -137,7 +137,7 @@ export async function findPlaces(query: string, near: { lat: number; lng: number
   }
   // Still nothing: "market omoku" at least finds the town of Omoku. Anything looser would only be a guess.
   if (!hits.length && typed.length > 1) hits = look(false, true).filter(({ e }) => e.kind !== "spot" && e.kind !== "road" && e.names.some((n) => typed.some((t) => t.length >= 4 && n.words[0] === t)));
-  return hits.slice(0, most).map(({ e: { id, name, kind, area, lat, lng } }) => ({ id, name, kind, area, lat, lng }));
+  return hits.slice(0, most).map(({ e: { id, name, kind, area, lat, lng, rough } }) => ({ id, name, kind, area, lat, lng, ...(rough && { rough }) }));
 }
 
 /** The nearest town or village to a spot, how far off it is, and the local government it's in. */

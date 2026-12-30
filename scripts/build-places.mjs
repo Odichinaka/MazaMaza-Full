@@ -1,4 +1,5 @@
-// Works out where Maza-Maza covers and what people can search for, from OpenStreetMap:
+// Works out where Maza-Maza covers and what people can search for, from OpenStreetMap, with the places it's missing from
+// Wikidata:
 //   src/lib/data/rivers.json   the outline of Rivers State (for "is this pickup in our area?") and its local governments
 //   data/places/rivers.json    every named town, village, landmark, business and road, for src/lib/server/places.ts
 // Run `npm run places` every few months, then `npm run roads`, and commit the files. To cover another state, change STATE.
@@ -8,12 +9,18 @@
 
 import { writeFileSync } from "node:fs";
 import { ask, inside, rings, simplify } from "./lib/osm.mjs";
+import { addFromWikidata } from "./lib/wikidata.mjs";
 
 const STATE = "NG-RI";
 const folder = process.argv[2];
 const area = `area["ISO3166-2"="${STATE}"]->.s;`;
 /** Local governments as people write them, where OpenStreetMap's spelling differs. */
 const TIDY = { "Port-Harcourt": "Port Harcourt", "Ogu Bolo": "Ogu/Bolo", Omumma: "Omuma", "Akuku Toru": "Akuku-Toru", Emuoha: "Emohua" };
+/**
+ * Well-known spots neither map has right. Mile 3: news reports put the market on Ikwerre Road, and businesses give their
+ * address as Mile 3, UST Roundabout, Ikwerre Road. Rough, so people confirm the market or the park on the map.
+ */
+const BY_HAND = [{ id: "mile3", name: "Mile 3", alt: ["Mile Three", "Mile 3 Market", "Mile 3 Park", "Mile 3 Diobu"], kind: "area", big: false, lat: 4.8047, lng: 6.9893, local: "Port Harcourt", rough: true }];
 
 const state = await ask("state", `[out:json][timeout:90];relation["ISO3166-2"="${STATE}"]["boundary"="administrative"];out geom;`, folder);
 const lga = await ask("lga", `[out:json][timeout:90];${area}relation["boundary"="administrative"]["admin_level"="6"](area.s);out geom;`, folder);
@@ -50,6 +57,9 @@ const tidyName = (s) => {
 };
 const metres = (a, b) => Math.hypot((a.lng - b.lng) * Math.cos((a.lat * Math.PI) / 180), a.lat - b.lat) * 111_195;
 
+/** On OpenStreetMap, but wrong. Woji: there's one in Diobu too, 7 km from Woji Town Hall and everything else with the name. */
+const WRONG = ["osm-n501513532"];
+
 const found = [];
 for (const e of [...settled.elements, ...named.elements]) {
   const t = e.tags;
@@ -59,7 +69,7 @@ for (const e of [...settled.elements, ...named.elements]) {
   const lat = round(e.lat ?? e.center.lat);
   const lng = round(e.lon ?? e.center.lon);
   const local = localOf(lng, lat);
-  if (!local) continue;
+  if (!local || WRONG.includes(`osm-${e.type[0]}${e.id}`)) continue;
   const alts = [...rest, ...[t.alt_name, t.old_name, t.official_name, t.short_name, t.loc_name, t["name:en"]].flatMap((v) => v?.split(";") ?? [])].map(tidyName);
   found.push({ id: `osm-${e.type[0]}${e.id}`, name: first, alt: [...new Set(alts)].filter((a) => key(a) !== key(first)), kind, big: /^(city|town)$/.test(t.place ?? ""), lat, lng, local });
 }
@@ -90,10 +100,15 @@ for (const r of kept) {
   [r.lat, r.lng] = [best.lat, best.lng];
 }
 
+const [xs, ys] = [0, 1].map((i) => outline.flat().map((p) => p[i]));
+const mentions = named.elements.map((e) => ({ name: e.tags.name, lat: e.lat ?? e.center.lat, lng: e.lon ?? e.center.lon, road: !!e.tags.highway }));
+kept.push(...BY_HAND);
+await addFromWikidata({ kept, mentions, box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], localOf, locals: locals.map((l) => l.name), key, tidyName, metres, folder });
+
 // ---------- Where it is, in words: the town or village it's in, then the local government ----------
-const homes = kept.filter((k) => ["town", "area", "village"].includes(k.kind));
+const homes = kept.filter((k) => ["town", "area", "village"].includes(k.kind) && !k.rough);
 for (const k of kept) {
-  const near = homes.includes(k) ? null : homes.map((h) => ({ h, m: metres(h, k) })).sort((a, b) => a.m - b.m)[0];
+  const near = homes.includes(k) || (k.rough && k.kind !== "spot") ? null : homes.map((h) => ({ h, m: metres(h, k) })).sort((a, b) => a.m - b.m)[0];
   k.area = near && near.m < 4000 && key(near.h.name) !== key(k.local) && !key(k.name).includes(key(near.h.name)) ? `${near.h.name}, ${k.local}` : k.local;
 }
 kept.sort((a, b) => RANK[a.kind] - RANK[b.kind] || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
@@ -101,6 +116,6 @@ kept.sort((a, b) => RANK[a.kind] - RANK[b.kind] || a.name.localeCompare(b.name) 
 const line = (v) => JSON.stringify(v);
 writeFileSync(new URL("../src/lib/data/rivers.json", import.meta.url), `{\n  "locals": ${line(locals.map((l) => l.name))},\n  "outline": ${line(outline)}\n}\n`);
 const shapes = locals.map((l) => [l.name, l.rings.map((r) => simplify(r.slice(0, -1), 80).map(([x, y]) => [round(x, 4), round(y, 4)]))]);
-writeFileSync(new URL("../data/places/rivers.json", import.meta.url), `{"locals":[\n${shapes.map(line).join(",\n")}\n],"places":[\n${kept.map((k) => line([k.id, k.name, k.alt.join("; "), k.kind, k.area, k.lat, k.lng])).join(",\n")}\n]}\n`);
+writeFileSync(new URL("../data/places/rivers.json", import.meta.url), `{"locals":[\n${shapes.map(line).join(",\n")}\n],"places":[\n${kept.map((k) => line([k.id, k.name, k.alt.join("; "), k.kind, k.area, round(k.lat), round(k.lng), ...(k.rough ? [1] : [])])).join(",\n")}\n]}\n`);
 const count = (k) => kept.filter((x) => x.kind === k).length;
 console.log(`${locals.length} local governments. ${count("town")} towns, ${count("area")} areas, ${count("village")} villages, ${count("spot")} landmarks, ${count("road")} roads. Outline: ${outline.flat().length} points.`);

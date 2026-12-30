@@ -204,22 +204,27 @@ export async function pickupHere(): Promise<Place> {
 /** Turns this phone's position into a pickup place. */
 export const placeFromFix = (f: Fix) => placeAt("gps", f, "Your location");
 
-/** A spot someone chose on the map, as a place. Unlike a "gps" place, it stays put when they move. */
-export const placeFromPin = (p: { lat: number; lng: number }) => placeAt("pin", p, "Pin on the map");
+/**
+ * A spot someone chose on the map, as a place. Unlike a "gps" place, it stays put when they move. When they were looking
+ * for somewhere we only know roughly (`about`), it keeps that name, unless they went somewhere else altogether.
+ */
+export const placeFromPin = (p: { lat: number; lng: number }, about?: Place) => placeAt("pin", p, "Pin on the map", about && straightKm(p, about) < ABOUT_KM ? about : undefined);
 
 /** Give up on a name after this long: the spot itself is what matters. */
 const NAME_MS = 5_000;
+/** About nine in ten of our rough positions are within 3 km of the real spot. Further than this (km), they chose somewhere else. */
+const ABOUT_KM = 4;
 /** A street or building further off than this (km) isn't where the spot is. */
 const NAME_KM = 0.3;
 
-async function placeAt(kind: "gps" | "pin", { lat, lng }: { lat: number; lng: number }, unnamed: string): Promise<Place> {
-  const [street, about] = await Promise.all([streetAt(lat, lng), nearestTown(lat, lng)]);
-  const town = about.near && (about.km ?? 99) < 4 ? about.near : undefined;
-  const near = !street.name && kind === "pin" && about.near;
+async function placeAt(kind: "gps" | "pin", { lat, lng }: { lat: number; lng: number }, unnamed: string, about?: Place): Promise<Place> {
+  const [street, here] = await Promise.all([streetAt(lat, lng), nearestTown(lat, lng)]);
+  const town = here.near && (here.km ?? 99) < 4 ? here.near : undefined;
+  const near = !street.name && kind === "pin" && here.near;
   return {
     id: `${kind}-${Math.round(lat * 1e5)}-${Math.round(lng * 1e5)}`,
-    name: street.name ?? (near ? `Near ${near}` : unnamed),
-    area: street.area ?? ([...new Set([near ? undefined : town, about.local])].filter(Boolean).join(", ") || CITY.state),
+    name: about?.name ?? street.name ?? (near ? `Near ${near}` : unnamed),
+    area: about ? [...new Set([street.name, about.area])].filter(Boolean).join(", ") : street.area ?? ([...new Set([near ? undefined : town, here.local])].filter(Boolean).join(", ") || CITY.state),
     lat,
     lng,
     ...mapXY(lat, lng),
